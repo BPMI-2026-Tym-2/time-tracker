@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookOpen, Info, Settings, UserRound, Users } from 'lucide-react';
+import { BookOpen, Info, LayoutGrid, Settings, Tag, UserRound, Users } from 'lucide-react';
 
 const mainLinks = [
   { href: '/overview', label: 'Přehled', icon: BookOpen },
   { href: '/groups', label: 'Skupiny', icon: Users },
+  { href: '/categories', label: 'Kategorie', icon: LayoutGrid },
+  { href: '/tags', label: 'Štítky', icon: Tag },
   { href: '/myaccount', label: 'Můj účet', icon: UserRound },
 ];
 
@@ -28,7 +30,8 @@ export function AppSidebar() {
         className="flex flex-wrap gap-1.5 md:flex-col md:items-stretch"
       >
         {links.map(({ href, label, icon: Icon }) => {
-          const isActive = pathname === href;
+          const isActive =
+            pathname === href || (href === '/categories' && pathname.startsWith('/categories/'));
           const isGroupSection = href === '/groups' && Boolean(groupPath);
 
           return (

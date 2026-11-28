@@ -1,16 +1,21 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useForm, useFormState, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { LoaderCircle, Plus } from 'lucide-react';
 import {
   organizationSchema,
+  type CategoryResponse,
   type CreateOrganizationRequest,
   type CreateOrganizationResponse,
 } from '@time-tracker/shared';
 import { useCreateOrganization } from '@/hooks/use-create-organization';
+import { listCategories } from '@/lib/api/categories';
+import { listTags } from '@/lib/api/tags';
+import { authClient } from '@/lib/auth-client';
 import { getFieldStyle, RequiredMark } from '@/lib/form-styles';
 import { Button } from '@/components/ui/button';
 import {
@@ -47,34 +52,17 @@ import {
   useComboboxAnchor,
 } from '@/components/ui/combobox';
 import { toast } from '@/components/ui/toast';
-
-export const DEFAULT_GROUP_CATEGORIES = [
-  'Práce',
-  'Studium',
-  'Osobní',
-  'Sport',
-  'Domácnost',
-  'Cestování',
-  'Finance',
-  'Zábava',
-] as const;
-
-export const DEFAULT_GROUP_TAGS = [
-  'Důležité',
-  'Pravidelné',
-  'Projekt',
-  'Schůzka',
-  'Nákup',
-  'Plánování',
-  'Tým',
-  'Ostatní',
-] as const;
+import { CategoryColorDot } from '@/components/features/categories/category-color-dot';
+import { TagColorDot } from '@/components/features/tags/tag-color-dot';
+import { DEFAULT_GROUP_CATEGORIES } from './default-group-categories';
+import { DEFAULT_GROUP_TAGS } from './default-group-tags';
 
 type MultiSelectChipsFieldProps = {
   id: string;
   label: string;
   placeholder: string;
   defaultOptions: readonly string[];
+  renderOption?: (name: string) => React.ReactNode;
   value: string[];
   onChange: (next: string[]) => void;
   errorMessage?: string;
@@ -86,6 +74,7 @@ function MultiSelectChipsField({
   label,
   placeholder,
   defaultOptions,
+  renderOption = (name) => name,
   value,
   onChange,
   errorMessage,
@@ -138,7 +127,7 @@ function MultiSelectChipsField({
           aria-invalid={Boolean(errorMessage)}
         >
           {value.map((item) => (
-            <ComboboxChip key={item}>{item}</ComboboxChip>
+            <ComboboxChip key={item}>{renderOption(item)}</ComboboxChip>
           ))}
           <ComboboxChipsInput
             id={id}
@@ -160,7 +149,7 @@ function MultiSelectChipsField({
           <ComboboxList>
             {filteredOptions.map((item) => (
               <ComboboxItem key={item} value={item}>
-                {item}
+                {renderOption(item)}
               </ComboboxItem>
             ))}
           </ComboboxList>
@@ -189,6 +178,42 @@ export function CreateGroupDialog({ trigger, onCreated }: CreateGroupDialogProps
     error: apiError,
     reset: resetMutation,
   } = useCreateOrganization();
+
+  const userId = authClient.useSession().data?.user.id;
+  const savedCategories = useQuery({
+    queryKey: ['categories', userId],
+    queryFn: ({ signal }) => listCategories(signal),
+    enabled: isOpen && Boolean(userId),
+  });
+  const personalCategoryColors = new Map<string, CategoryResponse['color']>();
+  for (const category of savedCategories.data?.items ?? []) {
+    if (!category.organizationId && !personalCategoryColors.has(category.name)) {
+      personalCategoryColors.set(category.name, category.color);
+    }
+  }
+  const categoryOptions = [
+    ...new Set([...personalCategoryColors.keys(), ...DEFAULT_GROUP_CATEGORIES]),
+  ];
+  const personalTags = useQuery({
+    queryKey: ['tags', userId, ''],
+    queryFn: ({ signal }) => listTags('', signal),
+    enabled: isOpen && Boolean(userId),
+  });
+  const personalTagColors = new Map(
+    personalTags.data?.items.map(({ name, color }) => [name, color]),
+  );
+  const tagOptions = useMemo(() => {
+    const names = [
+      ...(personalTags.data?.items.map(({ name }) => name) ?? []),
+      ...DEFAULT_GROUP_TAGS,
+    ];
+    const unique = new Map<string, string>();
+    for (const name of names) {
+      const normalized = name.normalize('NFC').toLocaleLowerCase('cs-CZ');
+      if (!unique.has(normalized)) unique.set(normalized, name);
+    }
+    return Array.from(unique.values());
+  }, [personalTags.data]);
 
   const isBusy = isPending || isRedirecting;
 
@@ -340,7 +365,13 @@ export function CreateGroupDialog({ trigger, onCreated }: CreateGroupDialogProps
                   id="group-categories"
                   label="Kategorie"
                   placeholder="Vyberte nebo zadejte kategorii a stiskněte Enter"
-                  defaultOptions={DEFAULT_GROUP_CATEGORIES}
+                  defaultOptions={categoryOptions}
+                  renderOption={(name) => (
+                    <span className="inline-flex items-center gap-2">
+                      <CategoryColorDot color={personalCategoryColors.get(name) ?? 'gray'} />
+                      {name}
+                    </span>
+                  )}
                   value={categories}
                   onChange={(next) =>
                     form.setValue('categories', next, {
@@ -356,7 +387,13 @@ export function CreateGroupDialog({ trigger, onCreated }: CreateGroupDialogProps
                   id="group-tags"
                   label="Tagy"
                   placeholder="Vyberte nebo zadejte tag a stiskněte Enter"
-                  defaultOptions={DEFAULT_GROUP_TAGS}
+                  defaultOptions={tagOptions}
+                  renderOption={(name) => (
+                    <span className="inline-flex items-center gap-2">
+                      <TagColorDot color={personalTagColors.get(name) ?? 'gray'} />
+                      {name}
+                    </span>
+                  )}
                   value={tags}
                   onChange={(next) =>
                     form.setValue('tags', next, {
@@ -367,6 +404,30 @@ export function CreateGroupDialog({ trigger, onCreated }: CreateGroupDialogProps
                   errorMessage={tagsErrorMessage}
                   disabled={isPending}
                 />
+                {savedCategories.isError && (
+                  <div className="text-destructive text-sm" role="alert">
+                    Kategorie se nepodařilo načíst.
+                    <Button
+                      type="button"
+                      variant="link"
+                      onClick={() => void savedCategories.refetch()}
+                    >
+                      Zkusit znovu
+                    </Button>
+                  </div>
+                )}
+                {personalTags.isError && (
+                  <div className="text-destructive text-sm" role="alert">
+                    Osobní štítky se nepodařilo načíst.
+                    <Button
+                      type="button"
+                      variant="link"
+                      onClick={() => void personalTags.refetch()}
+                    >
+                      Zkusit znovu
+                    </Button>
+                  </div>
+                )}
               </FieldGroup>
 
               {apiError ? <FieldError>{apiError.message}</FieldError> : null}

@@ -5,13 +5,10 @@ import { addDays, format } from 'date-fns';
 import { X } from 'lucide-react';
 import {
   activityCalendarDate,
-  activitySchema,
   pastActivityDateMessage,
   type ActivityResponse,
-  type CreateActivityRequest,
 } from '@time-tracker/shared';
-import { useCreateActivity } from '@/hooks/use-activities';
-import { listActivities } from '@/lib/api/activities';
+import { useActivitySubmission } from './use-activity-submission';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -54,28 +51,25 @@ export function AddActivityDialog({
   const id = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const startInput = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState<string>();
   const [dateError, setDateError] = useState(false);
-  const [checkingOverlap, setCheckingOverlap] = useState(false);
-  const [overlappingActivity, setOverlappingActivity] = useState<CreateActivityRequest>();
-  const { mutateAsync, isPending } = useCreateActivity(userId, organizationId);
+  const {
+    error,
+    setError,
+    checkingOverlap,
+    isPending,
+    busy,
+    overlappingActivity,
+    dismissOverlap,
+    submit,
+    confirmOverlap,
+  } = useActivitySubmission(userId, organizationId, onSaved);
 
   const today = activityCalendarDate();
   const initialDate = format(startedAt, 'yyyy-MM-dd');
-  const busy = checkingOverlap || isPending;
   const fieldsDisabled = busy || Boolean(overlappingActivity);
 
-  async function saveActivity(input: CreateActivityRequest) {
-    try {
-      const activity = await mutateAsync(input);
-      onSaved(activity);
-    } catch {
-      setError('Aktivitu se nepodařilo uložit. Zkuste to znovu.');
-    }
-  }
-
   function editTime() {
-    setOverlappingActivity(undefined);
+    dismissOverlap();
     requestAnimationFrame(() => startInput.current?.focus());
   }
 
@@ -109,34 +103,13 @@ export function AddActivityDialog({
       return;
     }
 
-    const input = {
+    await submit({
       name: String(fields.get('name') ?? ''),
       description: String(fields.get('description') ?? '').trim() || undefined,
       recurrence: fields.get('recurrence'),
       startedAt: start,
       endedAt: end,
-    };
-    const validation = activitySchema.createRequest.safeParse(input);
-    if (!validation.success) {
-      setError(validation.error.issues[0]?.message ?? 'Zkontrolujte údaje aktivity.');
-      return;
-    }
-
-    const request = { ...input, recurrence: validation.data.recurrence };
-    setError(undefined);
-    setCheckingOverlap(true);
-    try {
-      const { items } = await listActivities(start, end, undefined, organizationId);
-      if (items.length > 0) {
-        setOverlappingActivity(request);
-      } else {
-        await saveActivity(request);
-      }
-    } catch {
-      setError('Překrývání aktivit se nepodařilo ověřit. Zkuste to znovu.');
-    } finally {
-      setCheckingOverlap(false);
-    }
+    });
   }
 
   return (
@@ -278,14 +251,7 @@ export function AddActivityDialog({
                 <Button type="button" variant="outline" onClick={editTime} disabled={busy}>
                   Upravit čas
                 </Button>
-                <Button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setOverlappingActivity(undefined);
-                    void saveActivity(overlappingActivity);
-                  }}
-                >
+                <Button type="button" disabled={busy} onClick={() => void confirmOverlap()}>
                   Vytvořit i přesto
                 </Button>
               </div>

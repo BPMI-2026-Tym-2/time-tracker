@@ -9,13 +9,14 @@ import { NotificationInbox } from '@/components/features/notifications/notificat
 export function AppHeader() {
   const pathname = usePathname();
 
-  const currentSection = pathname.startsWith('/groups')
-    ? 'Skupiny'
-    : pathname.startsWith('/myaccount')
-      ? 'Můj účet'
-      : pathname.startsWith('/users')
-        ? 'Uživatelé'
-        : 'Přehled';
+  const sectionLabels: Record<string, string> = {
+    groups: 'Skupiny',
+    myaccount: 'Můj účet',
+    users: 'Uživatelé',
+    categories: 'Kategorie',
+    tags: 'Štítky',
+  };
+  const currentSection = sectionLabels[pathname.split('/')[1]] ?? 'Přehled';
 
   return (
     <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[#ECE8E1] bg-white px-4 sm:px-6">

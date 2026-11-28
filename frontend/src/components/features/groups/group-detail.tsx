@@ -6,6 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Recorder } from '@/components/features/activities/recorder';
 
+import { CategoryColorDot } from '@/components/features/categories/category-color-dot';
+import { DEFAULT_GROUP_CATEGORIES } from './default-group-categories';
+import { TagColorDot } from '@/components/features/tags/tag-color-dot';
+import { DEFAULT_GROUP_TAGS } from './default-group-tags';
+
 const roleLabels = { owner: 'Vlastník', member: 'Člen' } as const;
 
 export function GroupDetail({ groupId }: { groupId: string }) {
@@ -30,6 +35,9 @@ export function GroupDetail({ groupId }: { groupId: string }) {
       </div>
     );
   }
+
+  const categoryColors = new Map(data.categoryColors?.map(({ name, color }) => [name, color]));
+  const tagColors = new Map(data.tagColors?.map(({ name, color }) => [name, color]));
 
   return (
     <div className="space-y-6">
@@ -69,13 +77,44 @@ export function GroupDetail({ groupId }: { groupId: string }) {
         </div>
         <div>
           <dt className="text-muted-foreground">Kategorie</dt>
-          <dd className="font-medium">
-            {data.categories.length > 0 ? data.categories.join(', ') : '—'}
+          <dd className="flex flex-wrap gap-2 font-medium">
+            {data.categories.length > 0
+              ? data.categories.map((name, index) => (
+                  <span
+                    key={`${name}-${index}`}
+                    className="bg-muted inline-flex items-center gap-2 rounded-full px-2.5 py-1"
+                  >
+                    <CategoryColorDot
+                      color={
+                        categoryColors.get(name) ??
+                        (DEFAULT_GROUP_CATEGORIES.has(name) ? 'gray' : undefined)
+                      }
+                    />
+                    {name}
+                  </span>
+                ))
+              : '—'}
           </dd>
         </div>
         <div>
           <dt className="text-muted-foreground">Tagy</dt>
-          <dd className="font-medium">{data.tags.length > 0 ? data.tags.join(', ') : '—'}</dd>
+          <dd className="flex flex-wrap gap-2 font-medium">
+            {data.tags.length > 0
+              ? data.tags.map((name, index) => (
+                  <span
+                    key={`${name}-${index}`}
+                    className="bg-muted inline-flex items-center gap-2 rounded-full px-2.5 py-1"
+                  >
+                    <TagColorDot
+                      color={
+                        tagColors.get(name) ?? (DEFAULT_GROUP_TAGS.has(name) ? 'gray' : undefined)
+                      }
+                    />
+                    {name}
+                  </span>
+                ))
+              : '—'}
+          </dd>
         </div>
       </dl>
       {data.currentUserRole ? <Recorder organizationId={groupId} /> : null}

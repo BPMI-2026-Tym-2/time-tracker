@@ -256,7 +256,13 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
             </p>
           ) : null}
           {view === 'calendar' ? (
-            <ActivityCalendar weekStart={weekStart} activities={activities} expanded />
+            <ActivityCalendar
+              key={JSON.stringify([userId, organizationId, weekStart.getTime(), Boolean(draft)])}
+              weekStart={weekStart}
+              activities={activities}
+              expanded
+              quickCreate={userId && !draft ? { userId, organizationId } : undefined}
+            />
           ) : (
             <ActivityList activities={activities} />
           )}

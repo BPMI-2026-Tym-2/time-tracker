@@ -2,6 +2,7 @@ import express from 'express';
 import { errorHandler } from './shared/errors/error-handler.js';
 import { corsMiddleware } from './shared/http/cors.js';
 import organizationRouter from './modules/organizations/organization.routes.js';
+import { categoryRouter } from './modules/categories/category.routes.js';
 import { userRouter } from './modules/users/user.routes.js';
 import { requireAuth } from './shared/auth/require-auth.js';
 import { notificationRouter } from './modules/notifications/notification.routes.js';
@@ -22,6 +23,7 @@ apiRouter.use(express.json());
 apiRouter.use(requireAuth);
 apiRouter.use('/organizations', organizationRouter);
 apiRouter.use('/users', userRouter);
+apiRouter.use('/categories', categoryRouter);
 apiRouter.use('/notifications', notificationRouter);
 
 // Pro přístup k tomuto endpointu je vyžadována role 'admin'

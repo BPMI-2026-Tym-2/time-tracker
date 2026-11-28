@@ -9,6 +9,8 @@ export function useCreateOrganization() {
     mutationFn: (input) => createOrganization(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['organizations'] });
+      void queryClient.invalidateQueries({ queryKey: ['categories'] });
+      void queryClient.invalidateQueries({ queryKey: ['group-tags'] });
     },
   });
 }

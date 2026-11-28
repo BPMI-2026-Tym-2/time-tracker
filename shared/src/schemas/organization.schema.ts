@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { categorySchema } from './category.schema.js';
+import { tagColorSchema } from './tag.schema.js';
 
 const role = z.enum(['member', 'owner']);
 
@@ -73,7 +75,7 @@ const createOrganizationRequest = z.object({
       latinCzechDescriptionRegex,
       'Pole Popis může obsahovat pouze latinské a české znaky, čísla, mezery a běžnou interpunkci',
     ),
-  categories: z.array(categoryOrTagItemSchema),
+  categories: z.array(categorySchema.createRequest.shape.name),
   tags: z.array(categoryOrTagItemSchema),
 });
 
@@ -93,6 +95,15 @@ const organizationOwnerResponse = z.object({
   surname: z.string(),
 });
 
+export const organizationTagColorsSchema = z.array(
+  z.object({ name: z.string(), color: tagColorSchema }),
+);
+export type OrganizationTagColors = z.infer<typeof organizationTagColorsSchema>;
+
+export const organizationCategoryColorsSchema = z.array(
+  z.object({ name: z.string(), color: categorySchema.color }),
+);
+
 const organizationDetailResponse = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -100,6 +111,8 @@ const organizationDetailResponse = z.object({
   description: z.string(),
   categories: z.array(z.string()),
   tags: z.array(z.string()),
+  tagColors: organizationTagColorsSchema.optional(),
+  categoryColors: organizationCategoryColorsSchema.optional(),
   logo: z.string().nullable(),
   createdAt: z.coerce.date(),
   owner: organizationOwnerResponse.nullable(),

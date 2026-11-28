@@ -7,3 +7,5 @@ export * from './schemas/user.schema.js';
 export * from './schemas/group.schema.js';
 export * from './permissions.js';
 export * from './schemas/notification.schema.js';
+export * from './schemas/tag.schema.js';
+export * from './schemas/category.schema.js';

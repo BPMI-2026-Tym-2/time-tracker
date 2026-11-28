@@ -4,6 +4,7 @@ import { isAPIError } from 'better-auth/api';
 import type { Prisma } from '@prisma/client';
 import type { Request } from 'express';
 import { auth } from '../../config/auth.js';
+import { prisma } from '../../db/prisma.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import type {
   CreateOrganizationRequest,
@@ -18,6 +19,16 @@ import type {
   ListOrganizationsResponse,
   OrganizationDetailResponse,
 } from '@time-tracker/shared';
+import {
+  organizationCategoryColorsSchema,
+  organizationTagColorsSchema,
+  type OrganizationTagColors,
+} from '@time-tracker/shared';
+import {
+  findGroupCategoryColors,
+  findPersonalCategoryColors,
+} from '../categories/category.repository.js';
+import { findTags } from '../tags/tag.repository.js';
 import type { RequestingUser } from '../../shared/auth/types.js';
 import organizationMapper from './organization.mapper.js';
 import organizationRepository from './organization.repository.js';
@@ -63,23 +74,85 @@ async function createInvitation(
   }
 }
 
+async function getPersonalTagColors(
+  userId: string,
+  names: readonly string[],
+): Promise<OrganizationTagColors> {
+  if (names.length === 0) return [];
+  const selected = new Set(names);
+  return organizationTagColorsSchema.parse(
+    (await findTags({ userId }))
+      .filter(({ name }) => selected.has(name))
+      .map(({ name, color }) => ({ name, color })),
+  );
+}
+
+function readMetadataColors<T>(
+  metadata: string | null | undefined,
+  key: 'tagColors' | 'categoryColors',
+  schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } },
+): T | undefined {
+  if (!metadata) return undefined;
+  try {
+    const parsed = schema.safeParse(JSON.parse(metadata)?.[key]);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function createOrganization(
   request: Request,
   input: CreateOrganizationRequest,
 ): Promise<CreateOrganizationResponse> {
+  if (!request.user) throw new AppError('Přihlaste se prosím znovu.', 401);
+  const [personalTagColors, categoryRecords] = await Promise.all([
+    getPersonalTagColors(request.user.id, input.tags),
+    input.categories.length ? findPersonalCategoryColors(request.user.id, input.categories) : [],
+  ]);
+  const categoryNames = [...new Set(input.categories)];
+  const tagNames = [...new Set(input.tags)];
+  const colorsByCategory = new Map(
+    categoryRecords.reverse().map(({ name, color }) => [name, color ?? 'green']),
+  );
+  const colorsByTag = new Map(personalTagColors.map(({ name, color }) => [name, color]));
+  const categoryColors = organizationCategoryColorsSchema.parse(
+    categoryNames.map((name) => ({ name, color: colorsByCategory.get(name) ?? 'gray' })),
+  );
+  const tagColors = organizationTagColorsSchema.parse(
+    tagNames.map((name) => ({ name, color: colorsByTag.get(name) ?? 'gray' })),
+  );
   const organization = await auth.api.createOrganization({
     headers: fromNodeHeaders(request.headers),
     body: {
       name: input.name,
       slug: randomUUID(),
       description: input.description,
-      categories: input.categories,
-      tags: input.tags,
+      categories: categoryNames,
+      tags: tagNames,
+      metadata: { tagColors, categoryColors },
     },
   });
 
   if (!organization) {
     throw new AppError('Skupinu se nepodařilo vytvořit', 500);
+  }
+
+  try {
+    if (categoryColors.length || tagColors.length) {
+      await prisma.organization.update({
+        where: { id: organization.id },
+        data: {
+          categoryModels: {
+            create: categoryColors.map((category) => ({ ...category, icon: 'folder' })),
+          },
+          tagModels: { create: tagColors },
+        },
+      });
+    }
+  } catch (error) {
+    await deleteOrganization(request, organization.id);
+    throw error;
   }
 
   return organizationMapper.toOrganizationResponse(organization);
@@ -289,7 +362,38 @@ async function getOrganization(
     throw new AppError('Nemáte dostatečná oprávnění v této organizaci!', 403);
   }
 
-  return organizationMapper.toOrganizationDetailResponse(detail);
+  const colors = readMetadataColors(
+    detail.organization.metadata,
+    'tagColors',
+    organizationTagColorsSchema,
+  );
+  const tagColors =
+    colors ??
+    (detail.owner
+      ? await getPersonalTagColors(detail.owner.id, detail.organization.tags ?? [])
+      : []);
+  const response = organizationMapper.toOrganizationDetailResponse(detail);
+  const savedCategoryColors = readMetadataColors(
+    detail.organization.metadata,
+    'categoryColors',
+    organizationCategoryColorsSchema,
+  );
+  const groupCategories = await findGroupCategoryColors(organizationId);
+  const categoryColors = organizationCategoryColorsSchema.parse(
+    Array.from(
+      new Map([
+        ...(savedCategoryColors ?? []).map(({ name, color }) => [name, color] as const),
+        ...groupCategories.reverse().map(({ name, color }) => [name, color ?? 'green'] as const),
+      ]),
+      ([name, color]) => ({ name, color }),
+    ),
+  );
+  return {
+    ...response,
+    categories: [...new Set([...response.categories, ...groupCategories.map(({ name }) => name)])],
+    ...(tagColors.length ? { tagColors } : {}),
+    ...(categoryColors.length ? { categoryColors } : {}),
+  };
 }
 
 const organizationService = {

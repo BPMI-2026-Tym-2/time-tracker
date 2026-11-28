@@ -190,9 +190,17 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     assert.deepEqual((await readRecorder(personalPath + filters, outsiderCookie)).items, []);
     assert.deepEqual((await readRecorder(groupPath + filters)).items, []);
 
-    const group = await createActivity(groupPath, { ...interval, name: 'Porada' }, memberCookie);
+    const quickInput = {
+      ...interval,
+      name: 'Porada',
+      description: '  Týmová porada  ',
+      recurrence: 'none',
+    };
+    const group = await createActivity(groupPath, quickInput, memberCookie);
     assert.equal(group.status, 201);
     const savedGroup = activitySchema.activityResponse.parse(await group.json());
+    assert.equal(savedGroup.description, 'Týmová porada');
+    assert.equal(savedGroup.recurrence, 'none');
     assert.deepEqual((await readRecorder(groupPath + filters)).items, [savedGroup]);
     assert.deepEqual((await readRecorder(personalPath + filters)).items, [saved]);
   });

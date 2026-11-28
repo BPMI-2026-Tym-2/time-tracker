@@ -1,9 +1,19 @@
+'use client';
+
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { addDays, format, isSameDay } from 'date-fns';
 import { cs } from 'date-fns/locale';
 import type { ActivityResponse } from '@time-tracker/shared';
 import { cn } from '@/lib/utils';
 
-const minutesPerDay = 1_440;
+import {
+  calendarMinute,
+  calendarRange,
+  calendarTimeLabel,
+  minutesPerDay,
+} from './activity-calendar-selection';
+import { QuickActivityPopover } from './quick-activity-popover';
+
 const hours = [4, 8, 12, 16, 20];
 const weekdayLabels = ['NE', 'PO', 'ÚT', 'ST', 'ČT', 'PÁ', 'SO'];
 const activityColors = ['#ecdec8', '#ecdec8', '#c7e9e5', '#e2ad9f'];
@@ -75,16 +85,29 @@ function layoutDay(day: Date, activities: ActivityResponse[]): CalendarEntry[] {
   return entries;
 }
 
+type Selection = ReturnType<typeof calendarRange> & { day: Date; finished: boolean };
+type Drag = {
+  pointerId: number;
+  column: HTMLUListElement;
+  day: Date;
+  initialY: number;
+  anchor: number;
+  clientY: number;
+  moved: boolean;
+};
+
 type ActivityCalendarProps = {
   weekStart: Date;
   activities: ActivityResponse[];
   expanded?: boolean;
+  quickCreate?: { userId: string; organizationId?: string };
 };
 
 export function ActivityCalendar({
   weekStart,
   activities,
   expanded = false,
+  quickCreate,
 }: ActivityCalendarProps) {
   const days = Array.from({ length: 7 }, (_, index) => {
     const day = addDays(weekStart, index);
@@ -95,8 +118,96 @@ export function ActivityCalendar({
   const gridInterval = 4 * hourHeight;
   const calendarHeight = 24 * hourHeight;
 
+  const region = useRef<HTMLDivElement>(null);
+  const highlight = useRef<HTMLLIElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const [selection, setSelection] = useState<Selection>();
+
+  function cancelDrag() {
+    const active = drag.current;
+    if (!active) return;
+    drag.current = null;
+    if (active.column.hasPointerCapture(active.pointerId)) {
+      active.column.releasePointerCapture(active.pointerId);
+    }
+    setSelection(undefined);
+  }
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && drag.current) {
+        event.preventDefault();
+        cancelDrag();
+      }
+    }
+
+    window.addEventListener('blur', cancelDrag);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('blur', cancelDrag);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  function startDrag(event: PointerEvent<HTMLUListElement>, day: Date) {
+    if (
+      !quickCreate ||
+      selection ||
+      drag.current ||
+      event.pointerType !== 'mouse' ||
+      event.button !== 0 ||
+      event.target !== event.currentTarget
+    )
+      return;
+
+    const column = event.currentTarget;
+    const { top, height } = column.getBoundingClientRect();
+    event.preventDefault();
+    column.setPointerCapture(event.pointerId);
+    drag.current = {
+      pointerId: event.pointerId,
+      column,
+      day,
+      initialY: event.clientY,
+      clientY: event.clientY,
+      anchor: calendarMinute(event.clientY, top, height),
+      moved: false,
+    };
+  }
+
+  function updateDrag(active: Drag, finished: boolean) {
+    if (!active.moved) return;
+    const { top, height } = active.column.getBoundingClientRect();
+    const range = calendarRange(active.anchor, calendarMinute(active.clientY, top, height));
+    setSelection({ ...range, day: active.day, finished });
+  }
+
+  function moveDrag(event: PointerEvent<HTMLUListElement>) {
+    const active = drag.current;
+    if (active?.pointerId !== event.pointerId) return;
+    if ((event.buttons & 1) === 0) {
+      cancelDrag();
+      return;
+    }
+    active.clientY = event.clientY;
+    active.moved ||= Math.abs(event.clientY - active.initialY) >= 4;
+    updateDrag(active, false);
+  }
+
+  function finishDrag(event: PointerEvent<HTMLUListElement>) {
+    const active = drag.current;
+    if (active?.pointerId !== event.pointerId) return;
+    drag.current = null;
+    active.clientY = event.clientY;
+    updateDrag(active, true);
+  }
+
   return (
     <div
+      ref={region}
+      onScroll={() => {
+        if (drag.current) updateDrag(drag.current, false);
+      }}
       role="region"
       aria-label="Týdenní kalendář aktivit"
       tabIndex={0}
@@ -155,6 +266,11 @@ export function ActivityCalendar({
             key={day.toISOString()}
             aria-label={format(day, 'EEEE d. M.', { locale: cs })}
             className="relative overflow-hidden border-r border-b border-[#aaa39a]"
+            onPointerDown={quickCreate ? (event) => startDrag(event, day) : undefined}
+            onPointerMove={quickCreate ? moveDrag : undefined}
+            onPointerUp={quickCreate ? finishDrag : undefined}
+            onPointerCancel={quickCreate ? cancelDrag : undefined}
+            onLostPointerCapture={quickCreate ? cancelDrag : undefined}
             style={{
               height: calendarHeight,
               backgroundImage: `repeating-linear-gradient(to bottom, transparent 0 ${gridInterval - 1}px, #aaa39a ${gridInterval - 1}px ${gridInterval}px)`,
@@ -184,9 +300,31 @@ export function ActivityCalendar({
                 </li>
               );
             })}
+            {selection?.day.getTime() === day.getTime() && (
+              <li
+                ref={highlight}
+                className="pointer-events-none absolute inset-x-[3px] z-10 flex items-center justify-center rounded-xl border border-[#82796a] bg-[#ecdec8] text-xs leading-[14px] whitespace-nowrap tabular-nums select-none"
+                style={{
+                  top: (selection.start / minutesPerDay) * calendarHeight,
+                  height: ((selection.end - selection.start) / minutesPerDay) * calendarHeight,
+                }}
+              >
+                {calendarTimeLabel(selection.start)} – {calendarTimeLabel(selection.end)}
+              </li>
+            )}
           </ul>
         ))}
       </div>
+      {selection?.finished && quickCreate && (
+        <QuickActivityPopover
+          {...quickCreate}
+          selection={selection}
+          anchor={highlight}
+          returnFocus={region}
+          onTimeChange={(range) => setSelection({ ...selection, ...range })}
+          onClose={() => setSelection(undefined)}
+        />
+      )}
     </div>
   );
 }

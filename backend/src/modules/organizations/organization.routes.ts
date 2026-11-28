@@ -2,9 +2,22 @@ import { Router } from 'express';
 import { asyncHandler } from '../../shared/http/async-handler.js';
 import { requireOrganizationRole } from '../../shared/auth/require-organization-role.js';
 import { activityController } from '../activities/activity.controller.js';
+import { tagController } from '../tags/tag.controller.js';
 import organizationController from './organization.controller.js';
 
 const organizationRouter = Router();
+const tags = tagController('organization');
+
+organizationRouter.get(
+  '/:organizationId/tags',
+  requireOrganizationRole('owner', 'member'),
+  asyncHandler(tags.list),
+);
+organizationRouter.post(
+  '/:organizationId/tags',
+  requireOrganizationRole('owner', 'member'),
+  asyncHandler(tags.create),
+);
 
 organizationRouter.get('/', asyncHandler(organizationController.listOrganizations));
 organizationRouter.post('/', asyncHandler(organizationController.createOrganization));
