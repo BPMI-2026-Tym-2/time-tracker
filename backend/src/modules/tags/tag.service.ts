@@ -7,8 +7,14 @@ import { findMemberGroupTags, findTags, insertTag, type TagScope } from './tag.r
 
 const duplicateMessage = 'Štítek s tímto názvem již existuje';
 
-function normalizeName(name: string) {
+export function normalizeTagName(name: string) {
   return name.trim().normalize('NFC').toLocaleLowerCase('cs-CZ').normalize('NFC');
+}
+
+export function tagId(scope: TagScope, normalizedName: string) {
+  return createHash('sha256')
+    .update(JSON.stringify([scope, normalizedName]))
+    .digest('hex');
 }
 
 export async function listTags(scope: TagScope) {
@@ -23,15 +29,12 @@ export async function listMemberGroupTags(userId: string) {
 }
 
 export async function createTag(scope: TagScope, input: TagInput) {
-  const name = normalizeName(input.name);
-  // The MongoDB primary key enforces uniqueness even for concurrent requests.
-  const id = createHash('sha256')
-    .update(JSON.stringify([scope, name]))
-    .digest('hex');
+  const name = normalizeTagName(input.name);
+  const id = tagId(scope, name);
   if ('organizationId' in scope) {
     // Older group tags may have UUIDs instead of a key derived from their name.
     const existing = await findTags(scope);
-    if (existing.some((tag) => normalizeName(tag.name) === name)) {
+    if (existing.some((tag) => normalizeTagName(tag.name) === name)) {
       throw new AppError(duplicateMessage, 409);
     }
   }

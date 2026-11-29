@@ -52,7 +52,9 @@ import {
   useComboboxAnchor,
 } from '@/components/ui/combobox';
 import { toast } from '@/components/ui/toast';
+import { categoryColors } from '@/components/features/categories/category-appearance';
 import { CategoryColorDot } from '@/components/features/categories/category-color-dot';
+import { tagColors } from '@/components/features/tags/tag-colors';
 import { TagColorDot } from '@/components/features/tags/tag-color-dot';
 import { DEFAULT_GROUP_CATEGORIES } from './default-group-categories';
 import { DEFAULT_GROUP_TAGS } from './default-group-tags';
@@ -62,6 +64,7 @@ type MultiSelectChipsFieldProps = {
   label: string;
   placeholder: string;
   defaultOptions: readonly string[];
+  chipColor: (name: string) => string;
   renderOption?: (name: string) => React.ReactNode;
   value: string[];
   onChange: (next: string[]) => void;
@@ -74,6 +77,7 @@ function MultiSelectChipsField({
   label,
   placeholder,
   defaultOptions,
+  chipColor,
   renderOption = (name) => name,
   value,
   onChange,
@@ -127,7 +131,9 @@ function MultiSelectChipsField({
           aria-invalid={Boolean(errorMessage)}
         >
           {value.map((item) => (
-            <ComboboxChip key={item}>{renderOption(item)}</ComboboxChip>
+            <ComboboxChip key={item} style={{ backgroundColor: chipColor(item) + '26' }}>
+              {renderOption(item)}
+            </ComboboxChip>
           ))}
           <ComboboxChipsInput
             id={id}
@@ -311,7 +317,7 @@ export function CreateGroupDialog({ trigger, onCreated }: CreateGroupDialogProps
         <DialogTrigger
           render={
             trigger ?? (
-              <Button type="button" className="gap-2 text-white">
+              <Button type="button" className="gap-2">
                 <Plus className="size-4" />
                 <span>Vytvořit novou skupinu</span>
               </Button>
@@ -366,6 +372,9 @@ export function CreateGroupDialog({ trigger, onCreated }: CreateGroupDialogProps
                   label="Kategorie"
                   placeholder="Vyberte nebo zadejte kategorii a stiskněte Enter"
                   defaultOptions={categoryOptions}
+                  chipColor={(name) =>
+                    categoryColors[personalCategoryColors.get(name) ?? 'gray'].hex
+                  }
                   renderOption={(name) => (
                     <span className="inline-flex items-center gap-2">
                       <CategoryColorDot color={personalCategoryColors.get(name) ?? 'gray'} />
@@ -388,6 +397,7 @@ export function CreateGroupDialog({ trigger, onCreated }: CreateGroupDialogProps
                   label="Tagy"
                   placeholder="Vyberte nebo zadejte tag a stiskněte Enter"
                   defaultOptions={tagOptions}
+                  chipColor={(name) => tagColors[personalTagColors.get(name) ?? 'gray'].hex}
                   renderOption={(name) => (
                     <span className="inline-flex items-center gap-2">
                       <TagColorDot color={personalTagColors.get(name) ?? 'gray'} />

@@ -6,8 +6,10 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Recorder } from '@/components/features/activities/recorder';
 
+import { categoryColors } from '@/components/features/categories/category-appearance';
 import { CategoryColorDot } from '@/components/features/categories/category-color-dot';
 import { DEFAULT_GROUP_CATEGORIES } from './default-group-categories';
+import { tagColors } from '@/components/features/tags/tag-colors';
 import { TagColorDot } from '@/components/features/tags/tag-color-dot';
 import { DEFAULT_GROUP_TAGS } from './default-group-tags';
 
@@ -36,8 +38,10 @@ export function GroupDetail({ groupId }: { groupId: string }) {
     );
   }
 
-  const categoryColors = new Map(data.categoryColors?.map(({ name, color }) => [name, color]));
-  const tagColors = new Map(data.tagColors?.map(({ name, color }) => [name, color]));
+  const categoryColorsByName = new Map(
+    data.categoryColors?.map(({ name, color }) => [name, color]),
+  );
+  const tagColorsByName = new Map(data.tagColors?.map(({ name, color }) => [name, color]));
 
   return (
     <div className="space-y-6">
@@ -79,20 +83,23 @@ export function GroupDetail({ groupId }: { groupId: string }) {
           <dt className="text-muted-foreground">Kategorie</dt>
           <dd className="flex flex-wrap gap-2 font-medium">
             {data.categories.length > 0
-              ? data.categories.map((name, index) => (
-                  <span
-                    key={`${name}-${index}`}
-                    className="bg-muted inline-flex items-center gap-2 rounded-full px-2.5 py-1"
-                  >
-                    <CategoryColorDot
-                      color={
-                        categoryColors.get(name) ??
-                        (DEFAULT_GROUP_CATEGORIES.has(name) ? 'gray' : undefined)
+              ? data.categories.map((name, index) => {
+                  const color =
+                    categoryColorsByName.get(name) ??
+                    (DEFAULT_GROUP_CATEGORIES.has(name) ? 'gray' : undefined);
+                  return (
+                    <span
+                      key={`${name}-${index}`}
+                      className="bg-muted inline-flex items-center gap-2 rounded-full px-2.5 py-1"
+                      style={
+                        color ? { backgroundColor: categoryColors[color].hex + '26' } : undefined
                       }
-                    />
-                    {name}
-                  </span>
-                ))
+                    >
+                      <CategoryColorDot color={color} />
+                      {name}
+                    </span>
+                  );
+                })
               : '—'}
           </dd>
         </div>
@@ -100,19 +107,21 @@ export function GroupDetail({ groupId }: { groupId: string }) {
           <dt className="text-muted-foreground">Tagy</dt>
           <dd className="flex flex-wrap gap-2 font-medium">
             {data.tags.length > 0
-              ? data.tags.map((name, index) => (
-                  <span
-                    key={`${name}-${index}`}
-                    className="bg-muted inline-flex items-center gap-2 rounded-full px-2.5 py-1"
-                  >
-                    <TagColorDot
-                      color={
-                        tagColors.get(name) ?? (DEFAULT_GROUP_TAGS.has(name) ? 'gray' : undefined)
-                      }
-                    />
-                    {name}
-                  </span>
-                ))
+              ? data.tags.map((name, index) => {
+                  const color =
+                    tagColorsByName.get(name) ??
+                    (DEFAULT_GROUP_TAGS.has(name) ? 'gray' : undefined);
+                  return (
+                    <span
+                      key={`${name}-${index}`}
+                      className="bg-muted inline-flex items-center gap-2 rounded-full px-2.5 py-1"
+                      style={color ? { backgroundColor: tagColors[color].hex + '26' } : undefined}
+                    >
+                      <TagColorDot color={color} />
+                      {name}
+                    </span>
+                  );
+                })
               : '—'}
           </dd>
         </div>

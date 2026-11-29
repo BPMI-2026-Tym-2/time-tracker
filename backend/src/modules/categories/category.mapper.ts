@@ -11,6 +11,7 @@ export function toCategoryResponse(
     organization: { name: string } | null;
     color: string | null;
     icon: string | null;
+    useTags: boolean | null;
     tagIds: string[];
   },
   tags: TagRecord[],
@@ -23,6 +24,7 @@ export function toCategoryResponse(
     organizationName: category.organization?.name ?? null,
     color: category.color ?? 'green',
     icon: category.icon ?? 'folder',
+    useTags: category.useTags ?? category.tagIds.length > 0,
     tags: category.tagIds.flatMap((id) => {
       const tag = byId.get(id);
       return tag ? [toTagResponse(tag)] : [];

@@ -122,6 +122,8 @@ async function createOrganization(
   const tagColors = organizationTagColorsSchema.parse(
     tagNames.map((name) => ({ name, color: colorsByTag.get(name) ?? 'gray' })),
   );
+  const groupTags = tagColors.map((tag) => ({ ...tag, id: randomUUID() }));
+  const inheritedTagIds = groupTags.filter(({ name }) => colorsByTag.has(name)).map(({ id }) => id);
   const organization = await auth.api.createOrganization({
     headers: fromNodeHeaders(request.headers),
     body: {
@@ -130,7 +132,7 @@ async function createOrganization(
       description: input.description,
       categories: categoryNames,
       tags: tagNames,
-      metadata: { tagColors, categoryColors },
+      metadata: { tagColors, categoryColors, inheritedTagIds },
     },
   });
 
@@ -139,14 +141,11 @@ async function createOrganization(
   }
 
   try {
-    if (categoryColors.length || tagColors.length) {
+    if (tagColors.length) {
       await prisma.organization.update({
         where: { id: organization.id },
         data: {
-          categoryModels: {
-            create: categoryColors.map((category) => ({ ...category, icon: 'folder' })),
-          },
-          tagModels: { create: tagColors },
+          tagModels: { create: groupTags },
         },
       });
     }

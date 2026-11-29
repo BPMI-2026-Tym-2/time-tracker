@@ -62,7 +62,7 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
     try {
       const owner = { userId: { in: users } };
       const groups = { organizationId: { in: groupIds } };
-      await prisma.category.deleteMany({ where: groups });
+      await prisma.category.deleteMany({ where: { OR: [groups, owner] } });
       await prisma.tag.deleteMany({ where: groups });
       await prisma.personalTag.deleteMany({ where: owner });
       await prisma.member.deleteMany({ where: groups });
@@ -75,10 +75,18 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
     }
   });
 
-  test('nové položky ze založení skupiny jsou šedé a viditelné jen členům', async () => {
+  test('založení skupiny zachová vybrané kategorie ve skupině bez duplikace v přehledu', async () => {
     const categoryName = 'Vlastní týmová kategorie';
     const tagName = 'Vlastní týmový štítek';
     const groupName = 'Skupina s vlastními položkami';
+    const personalCategory = await request('/api/categories', member, {
+      name: categoryName,
+      color: 'purple',
+      icon: 'folder',
+    });
+    assert.equal(personalCategory.status, 201);
+    const savedCategory = categorySchema.categoryResponse.parse(await personalCategory.json());
+
     const response = await request('/api/organizations', member, {
       name: groupName,
       description: 'Test skupinových položek',
@@ -90,11 +98,16 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
     groupIds.push(id);
 
     const categories = await request('/api/categories', member);
-    const category = categorySchema.listResponse
-      .parse(await categories.json())
-      .items.find(({ organizationId, name }) => organizationId === id && name === categoryName);
-    assert.equal(category?.color, 'gray');
-    assert.equal(category?.icon, 'folder');
+    assert.equal(categories.status, 200);
+    assert.deepEqual(categorySchema.listResponse.parse(await categories.json()).items, [
+      savedCategory,
+    ]);
+
+    const group = await request(`/api/organizations/${id}`, member);
+    assert.equal(group.status, 200);
+    const detail = await group.json();
+    assert.deepEqual(detail.categories, [categoryName]);
+    assert.deepEqual(detail.categoryColors, [{ name: categoryName, color: 'purple' }]);
 
     const tags = await request('/api/users/group-tags', member);
     const tag = tagSchema.groupListResponse
@@ -167,6 +180,38 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
     const list = tagSchema.listResponse.parse(await (await request(groupPath, member)).json());
     assert.ok(list.items.some(({ id, color }) => id === legacy.id && color === 'blue'));
     assert.equal((await request(groupPath, member, { name: 'STARŠÍ' })).status, 409);
+  });
+
+  test('převzatý osobní štítek je dostupný ve skupině bez kopie v přehledu štítků', async () => {
+    const name = 'Převzatý štítek';
+    const personal = await request(personalPath, member, { name, color: 'purple' });
+    assert.equal(personal.status, 201);
+
+    const created = await request('/api/organizations', member, {
+      name: 'Skupina s převzatým štítkem',
+      description: 'Test převzetí',
+      categories: [],
+      tags: [name],
+    });
+    assert.equal(created.status, 201);
+    const { id } = await created.json();
+    groupIds.push(id);
+
+    const scoped = await request(`/api/organizations/${id}/tags`, member);
+    assert.equal(scoped.status, 200);
+    const { items } = tagSchema.listResponse.parse(await scoped.json());
+    assert.deepEqual(
+      items.map(({ name, color }) => ({ name, color })),
+      [{ name, color: 'purple' }],
+    );
+
+    const overview = await request('/api/users/group-tags', member);
+    assert.equal(overview.status, 200);
+    assert.ok(
+      !tagSchema.groupListResponse
+        .parse(await overview.json())
+        .items.some((tag) => tag.name === name),
+    );
   });
 
   test('vyžaduje přihlášení a odděluje osobní i skupinové štítky', async () => {

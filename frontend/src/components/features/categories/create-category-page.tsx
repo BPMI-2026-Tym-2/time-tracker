@@ -3,22 +3,30 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Info } from 'lucide-react';
+import { Info, Tag, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import {
   categorySaveError,
   categorySchema,
   emptyCategoryName,
   type CategoryResponse,
+  type TagResponse,
 } from '@time-tracker/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { RequiredMark } from '@/lib/form-styles';
 import { authClient } from '@/lib/auth-client';
 import { createCategory, listOwnedCategoryGroups } from '@/lib/api/categories';
+import { listTags } from '@/lib/api/tags';
 import { CategoryAppearanceFields } from './category-appearance-fields';
 import { CategoryCard } from './category-card';
+
+function normalizeTagName(name: string) {
+  return name.normalize('NFC').toLocaleLowerCase('cs-CZ').normalize('NFC');
+}
 
 export function CreateCategoryPage() {
   const router = useRouter();
@@ -29,6 +37,10 @@ export function CreateCategoryPage() {
   const [organizationId, setOrganizationId] = useState('');
   const [color, setColor] = useState<CategoryResponse['color']>('green');
   const [icon, setIcon] = useState<CategoryResponse['icon']>('folder');
+  const [useTags, setUseTags] = useState(false);
+  const [tags, setTags] = useState<(Omit<TagResponse, 'id'> & { id?: string })[]>([]);
+  const [selectedTagId, setSelectedTagId] = useState('');
+  const [tagDraft, setTagDraft] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
@@ -39,25 +51,60 @@ export function CreateCategoryPage() {
     enabled: Boolean(userId),
   });
 
+  const existingTags = useQuery({
+    queryKey: ['tags', userId, organizationId],
+    queryFn: ({ signal }) => listTags(organizationId, signal),
+    enabled: Boolean(userId) && useTags,
+  });
+  const addedNames = new Set(tags.map(({ name }) => normalizeTagName(name)));
+  const availableTags =
+    existingTags.data?.items.filter(({ name }) => !addedNames.has(normalizeTagName(name))) ?? [];
+  const selectedTag = availableTags.find(({ id }) => id === selectedTagId);
+  const categoryTags = useTags ? (selectedTag ? [...tags, selectedTag] : tags) : [];
+
   function closeForm() {
     setName('');
     setOrganizationId('');
     setColor('green');
     setIcon('folder');
+    setUseTags(false);
+    setTags([]);
+    setSelectedTagId('');
+    setTagDraft('');
     setError('');
     setSaving(false);
     submitting.current = false;
     router.push('/categories');
   }
 
+  function addTag() {
+    const name = tagDraft.trim();
+    if (!name || tags.length >= 100) return;
+    if (!addedNames.has(normalizeTagName(name))) {
+      const existingTag = availableTags.find(
+        (tag) => normalizeTagName(tag.name) === normalizeTagName(name),
+      );
+      setTags([...tags, existingTag ?? { name, color: 'blue' }]);
+      if (existingTag?.id === selectedTagId) setSelectedTagId('');
+    }
+    setTagDraft('');
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || !userId) return;
+    if (categoryTags.length > 100) {
+      setError('Můžete přidat nejvýše 100 štítků.');
+      return;
+    }
     const input = categorySchema.createRequest.safeParse({
       name,
       organizationId: organizationId || undefined,
       color,
       icon,
+      useTags,
+      tagIds: useTags ? categoryTags.flatMap(({ id }) => (id ? [id] : [])) : undefined,
+      tagNames: useTags ? categoryTags.flatMap(({ id, name }) => (id ? [] : [name])) : undefined,
     });
     if (!input.success) {
       setError(input.error.issues[0].message);
@@ -68,8 +115,19 @@ export function CreateCategoryPage() {
     setSaving(true);
     setError('');
     try {
-      await createCategory(input.data);
-      void queryClient.invalidateQueries({ queryKey: ['categories', userId] });
+      const category = await createCategory(input.data);
+      const categoriesKey = ['categories', userId];
+      await queryClient.cancelQueries({ queryKey: categoriesKey });
+      queryClient.setQueryData<{ items: CategoryResponse[] }>(
+        categoriesKey,
+        (current) =>
+          current && { items: [category, ...current.items.filter(({ id }) => id !== category.id)] },
+      );
+      void queryClient.invalidateQueries({ queryKey: categoriesKey });
+      if (input.data.tagNames?.length) {
+        void queryClient.invalidateQueries({ queryKey: ['tags', userId] });
+        void queryClient.invalidateQueries({ queryKey: ['group-tags', userId] });
+      }
       if (input.data.organizationId) {
         void queryClient.invalidateQueries({
           queryKey: ['organizations', input.data.organizationId],
@@ -132,7 +190,11 @@ export function CreateCategoryPage() {
                   id="category-group"
                   value={organizationId}
                   aria-describedby="category-group-help"
-                  onChange={(event) => setOrganizationId(event.currentTarget.value)}
+                  onChange={(event) => {
+                    setOrganizationId(event.currentTarget.value);
+                    setSelectedTagId('');
+                    setTags(tags.filter(({ id }) => !id));
+                  }}
                   className="border-input bg-background h-10 w-full rounded-xl border px-3 text-sm"
                 >
                   <option value="">Vyberte skupinu...</option>
@@ -163,6 +225,127 @@ export function CreateCategoryPage() {
                 onIcon={setIcon}
               />
             </div>
+            <section
+              aria-labelledby="category-tags-heading"
+              className="border-border bg-card space-y-3 rounded-2xl border p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2
+                  id="category-tags-heading"
+                  className="flex items-center gap-2 text-lg font-semibold"
+                >
+                  <Tag aria-hidden="true" className="size-5" />
+                  Tagy kategorie
+                </h2>
+                <Label htmlFor="category-use-tags" className="flex items-center gap-2">
+                  <Switch
+                    id="category-use-tags"
+                    checked={useTags}
+                    onCheckedChange={setUseTags}
+                    disabled={saving || !userId}
+                  />
+                  Použít tagy v této kategorii
+                </Label>
+              </div>
+              {useTags && (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="category-existing-tag">Existující štítek</Label>
+                    <div className="flex items-center gap-2">
+                      <NativeSelect
+                        id="category-existing-tag"
+                        className="min-w-0 flex-1"
+                        value={selectedTag?.id ?? ''}
+                        onChange={(event) => setSelectedTagId(event.currentTarget.value)}
+                        disabled={!availableTags.length || tags.length >= 100}
+                      >
+                        <NativeSelectOption value="">
+                          {existingTags.isPending
+                            ? 'Načítám štítky…'
+                            : existingTags.isError
+                              ? 'Seznam není dostupný'
+                              : availableTags.length
+                                ? 'Vyberte štítek…'
+                                : 'Žádné další štítky'}
+                        </NativeSelectOption>
+                        {availableTags.map(({ id, name }) => (
+                          <NativeSelectOption key={id} value={id}>
+                            {name}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!selectedTag || tags.length >= 100}
+                        onClick={() => {
+                          if (!selectedTag || tags.length >= 100) return;
+                          setTags([...tags, selectedTag]);
+                          setSelectedTagId('');
+                        }}
+                      >
+                        Přidat vybraný
+                      </Button>
+                    </div>
+                    {existingTags.isError && (
+                      <p role="alert" className="text-destructive text-sm">
+                        Štítky se nepodařilo načíst.{' '}
+                        <Button
+                          type="button"
+                          variant="link"
+                          onClick={() => void existingTags.refetch()}
+                        >
+                          Zkusit znovu
+                        </Button>
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <Input
+                      aria-label="Přidat tag"
+                      placeholder="Napsat nový tag…"
+                      maxLength={200}
+                      value={tagDraft}
+                      onChange={(event) => setTagDraft(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                          event.preventDefault();
+                          addTag();
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      disabled={!tagDraft.trim() || tags.length >= 100}
+                      onClick={addTag}
+                    >
+                      Přidat
+                    </Button>
+                  </div>
+                  {tags.length > 0 && (
+                    <ul className="flex flex-wrap gap-2">
+                      {tags.map(({ name: tag }) => (
+                        <li
+                          key={tag}
+                          className="bg-muted flex min-w-0 items-center gap-1 rounded-full py-1 pr-1 pl-3 text-sm"
+                        >
+                          <span className="wrap-break-word">{tag}</span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={`Odebrat tag ${tag}`}
+                            onClick={() => setTags(tags.filter(({ name }) => name !== tag))}
+                          >
+                            <X aria-hidden="true" />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </section>
           </fieldset>
           <div className="flex min-w-0 flex-col gap-5">
             <section
@@ -172,7 +355,12 @@ export function CreateCategoryPage() {
               <h2 id="category-preview" className="text-lg font-semibold">
                 Náhled kategorie
               </h2>
-              <CategoryCard name={name.trim() || 'Nová kategorie'} color={color} icon={icon} />
+              <CategoryCard
+                name={name.trim() || 'Nová kategorie'}
+                color={color}
+                icon={icon}
+                tags={categoryTags.map((tag) => ({ ...tag, id: tag.id ?? `draft:${tag.name}` }))}
+              />
             </section>
             <div className="mt-auto space-y-3">
               {error && (

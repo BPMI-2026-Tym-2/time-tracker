@@ -103,6 +103,38 @@ describe('Vytvoření a načtení kategorií (MongoDB)', () => {
     }
   });
 
+  test('saves the switch and creates or reuses tags in the category scope', async () => {
+    const tagNames = ['práce', 'Priorita', 'PRIORITA'];
+    const response = await request(path, owner, { ...appearance, useTags: true, tagNames });
+    assert.equal(response.status, 201);
+    const category = categorySchema.categoryResponse.parse(await response.json());
+    assert.equal(category.useTags, true);
+    assert.deepEqual(
+      category.tags.map((tag) => tag.name),
+      ['Práce', 'Priorita'],
+    );
+    assert.equal(category.tags[0].id, personalIds[0]);
+    assert.deepEqual(
+      (await readCategories(owner)).find(({ id }) => id === category.id),
+      category,
+    );
+
+    const disabled = await request(path, owner, {
+      ...appearance,
+      useTags: false,
+      tagNames: ['Vynechat'],
+      tagIds: personalIds,
+    });
+    assert.equal(disabled.status, 201);
+    const disabledCategory = categorySchema.categoryResponse.parse(await disabled.json());
+    assert.equal(disabledCategory.useTags, false);
+    assert.deepEqual(disabledCategory.tags, []);
+    assert.equal(
+      await prisma.personalTag.count({ where: { userId: users[0], name: 'Vynechat' } }),
+      0,
+    );
+  });
+
   test('uloží osobní kategorii bez štítků, s jedním i s více bez opakování', async () => {
     for (const tagIds of [[], personalIds.slice(0, 1), [...personalIds, personalIds[0]]]) {
       const response = await request(path, owner, { ...appearance, tagIds });

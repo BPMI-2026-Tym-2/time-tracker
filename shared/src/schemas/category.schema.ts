@@ -26,6 +26,8 @@ const createRequest = z.strictObject({
   organizationId: id.optional(),
   color,
   icon,
+  useTags: z.boolean().optional(),
+  tagNames: z.array(z.string().trim().min(1).max(200)).max(100).optional(),
   tagIds: z.array(id).max(100, 'Můžete přidat nejvýše 100 štítků.').optional(),
 });
 
@@ -36,6 +38,7 @@ const categoryResponse = z.object({
   organizationName: z.string().nullable(),
   color,
   icon,
+  useTags: z.boolean(),
   tags: z.array(tagSchema.tagResponse),
 });
 
