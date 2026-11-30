@@ -1,5 +1,5 @@
-import type { Prisma } from '@prisma/client';
-import type { ListActivitiesQuery } from '@time-tracker/shared';
+import { ActivityRecurrence, type Prisma } from '@prisma/client';
+import type { CreateActivityInput, ListActivitiesQuery } from '@time-tracker/shared';
 import { prisma } from '../../db/prisma.js';
 
 export type ActivityRecorder = { userId: string } | { organizationId: string };
@@ -24,7 +24,29 @@ function findActivities(recorder: ActivityRecorder, query: ListActivitiesQuery) 
   return prisma.activity.findMany({
     where: {
       ...recorderFilter(recorder),
-      ...(query.from && { endedAt: { gt: query.from } }),
+      ...(query.from && {
+        AND: [
+          {
+            OR: [
+              { endedAt: { gt: query.from } },
+              ...(query.includeRecurring
+                ? [
+                    {
+                      recurrence: {
+                        in: [
+                          ActivityRecurrence.daily,
+                          ActivityRecurrence.weekly,
+                          ActivityRecurrence.monthly,
+                          ActivityRecurrence.yearly,
+                        ],
+                      },
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ],
+      }),
       ...(query.to && { startedAt: { lt: query.to } }),
       ...(query.categoryId && { categoryIds: { hasSome: query.categoryId } }),
       ...(query.tagId && { tagIds: { hasSome: query.tagId } }),
@@ -41,4 +63,10 @@ async function hasActivities(recorder: ActivityRecorder): Promise<boolean> {
   return activity !== null;
 }
 
-export const activityRepository = { findActivities, hasActivities };
+function createActivity(input: CreateActivityInput, userId: string, organizationId?: string) {
+  return prisma.activity.create({
+    data: { ...input, userId, organizationId },
+  });
+}
+
+export const activityRepository = { findActivities, hasActivities, createActivity };

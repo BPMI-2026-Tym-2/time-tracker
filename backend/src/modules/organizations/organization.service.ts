@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
 import { isAPIError } from 'better-auth/api';
+import type { Prisma } from '@prisma/client';
 import type { Request } from 'express';
 import { auth } from '../../config/auth.js';
+import { prisma } from '../../db/prisma.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import type {
   CreateOrganizationRequest,
@@ -10,8 +13,25 @@ import type {
   CreateOrganizationResponse,
   ListOrganizationMembersQuery,
   ListOrganizationMembersResponse,
+  OrganizationSettingsResponse,
+  UpdateOrganizationSettingsRequest,
+  ListOrganizationsQuery,
+  ListOrganizationsResponse,
+  OrganizationDetailResponse,
 } from '@time-tracker/shared';
+import {
+  organizationCategoryColorsSchema,
+  organizationTagColorsSchema,
+  type OrganizationTagColors,
+} from '@time-tracker/shared';
+import {
+  findGroupCategoryColors,
+  findPersonalCategoryColors,
+} from '../categories/category.repository.js';
+import { findTags } from '../tags/tag.repository.js';
+import type { RequestingUser } from '../../shared/auth/types.js';
 import organizationMapper from './organization.mapper.js';
+import organizationRepository from './organization.repository.js';
 
 function respondToInvitation(
   request: Request,
@@ -54,69 +74,258 @@ async function createInvitation(
   }
 }
 
+async function getPersonalTagColors(
+  userId: string,
+  names: readonly string[],
+): Promise<OrganizationTagColors> {
+  if (names.length === 0) return [];
+  const selected = new Set(names);
+  return organizationTagColorsSchema.parse(
+    (await findTags({ userId }))
+      .filter(({ name }) => selected.has(name))
+      .map(({ name, color }) => ({ name, color })),
+  );
+}
+
+function readMetadataColors<T>(
+  metadata: string | null | undefined,
+  key: 'tagColors' | 'categoryColors',
+  schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } },
+): T | undefined {
+  if (!metadata) return undefined;
+  try {
+    const parsed = schema.safeParse(JSON.parse(metadata)?.[key]);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function createOrganization(
   request: Request,
   input: CreateOrganizationRequest,
 ): Promise<CreateOrganizationResponse> {
+  if (!request.user) throw new AppError('Přihlaste se prosím znovu.', 401);
+  const [personalTagColors, categoryRecords] = await Promise.all([
+    getPersonalTagColors(request.user.id, input.tags),
+    input.categories.length ? findPersonalCategoryColors(request.user.id, input.categories) : [],
+  ]);
+  const categoryNames = [...new Set(input.categories)];
+  const tagNames = [...new Set(input.tags)];
+  const colorsByCategory = new Map(
+    categoryRecords.reverse().map(({ name, color }) => [name, color ?? 'green']),
+  );
+  const colorsByTag = new Map(personalTagColors.map(({ name, color }) => [name, color]));
+  const categoryColors = organizationCategoryColorsSchema.parse(
+    categoryNames.map((name) => ({ name, color: colorsByCategory.get(name) ?? 'gray' })),
+  );
+  const tagColors = organizationTagColorsSchema.parse(
+    tagNames.map((name) => ({ name, color: colorsByTag.get(name) ?? 'gray' })),
+  );
+  const groupTags = tagColors.map((tag) => ({ ...tag, id: randomUUID() }));
+  const inheritedTagIds = groupTags.filter(({ name }) => colorsByTag.has(name)).map(({ id }) => id);
   const organization = await auth.api.createOrganization({
     headers: fromNodeHeaders(request.headers),
-    body: input,
+    body: {
+      name: input.name,
+      slug: randomUUID(),
+      description: input.description,
+      categories: categoryNames,
+      tags: tagNames,
+      metadata: { tagColors, categoryColors, inheritedTagIds },
+    },
   });
 
   if (!organization) {
-    throw new AppError('Organizaci se nepodařilo vytvořit', 500);
+    throw new AppError('Skupinu se nepodařilo vytvořit', 500);
+  }
+
+  try {
+    if (tagColors.length) {
+      await prisma.organization.update({
+        where: { id: organization.id },
+        data: {
+          tagModels: { create: groupTags },
+        },
+      });
+    }
+  } catch (error) {
+    await deleteOrganization(request, organization.id);
+    throw error;
   }
 
   return organizationMapper.toOrganizationResponse(organization);
 }
 
 async function listMembers(
-  request: Request,
   organizationId: string,
   query: ListOrganizationMembersQuery,
 ): Promise<ListOrganizationMembersResponse> {
-  const headers = fromNodeHeaders(request.headers);
-  const [organization, membersResult] = await Promise.all([
-    auth.api.getOrganization({
-      headers,
-      query: { organizationId },
+  const where: Prisma.MemberWhereInput = {
+    organizationId,
+    ...(query.role && { role: query.role }),
+    ...(query.search && {
+      AND: query.search.split(/\s+/).map((term) => ({
+        user: {
+          OR: [
+            { name: { contains: term, mode: 'insensitive' } },
+            { surname: { contains: term, mode: 'insensitive' } },
+            { email: { contains: term, mode: 'insensitive' } },
+          ],
+        },
+      })),
     }),
-    auth.api.listMembers({
-      headers,
-      query: {
-        organizationId,
-        limit: query.pageSize,
-        offset: (query.page - 1) * query.pageSize,
-        ...(query.role && {
-          filterField: 'role',
-          filterOperator: 'eq',
-          filterValue: query.role,
-        }),
-        ...(query.search && {
-          filterField: 'user.name',
-          filterOperator: 'contains',
-          filterValue: query.search,
-        }),
-      },
+  };
+  const [organization, members, total] = await Promise.all([
+    organizationRepository.findOrganizationById(organizationId),
+    organizationRepository.findOrganizationMembers({
+      where,
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+      order: query.sort === 'newest' ? 'desc' : 'asc',
     }),
+    organizationRepository.countOrganizationMembers(where),
   ]);
 
   if (!organization) {
     throw new AppError('Organizace nebyla nalezena', 404);
   }
 
-  if (!membersResult) {
-    throw new AppError('Členy organizace se nepodařilo načíst', 500);
-  }
-
   return organizationMapper.toMembersResponse({
     organization,
-    members: membersResult.members,
+    members,
     page: query.page,
     pageSize: query.pageSize,
-    total: membersResult.total,
-    includeEmail: request.organization?.role === 'owner',
+    total,
   });
+}
+
+async function listOrganizations(
+  request: Request,
+  query: ListOrganizationsQuery,
+): Promise<ListOrganizationsResponse> {
+  const headers = fromNodeHeaders(request.headers);
+  const session = await auth.api.getSession({ headers });
+
+  if (!session?.user) {
+    throw new AppError('Uživatel není přihlášen', 401);
+  }
+
+  const userId = session.user.id;
+
+  const where: Prisma.MemberWhereInput = {
+    userId,
+    ...(query.role !== 'all' ? { role: query.role } : {}),
+    ...(query.search
+      ? {
+          organization: {
+            name: {
+              contains: query.search,
+              mode: 'insensitive',
+            },
+          },
+        }
+      : {}),
+  };
+
+  let orderBy: Prisma.MemberOrderByWithRelationInput;
+  if (query.sort === 'name_asc') {
+    orderBy = { organization: { name: 'asc' } };
+  } else if (query.sort === 'name_desc') {
+    orderBy = { organization: { name: 'desc' } };
+  } else {
+    orderBy = { createdAt: 'desc' };
+  }
+
+  const skip = (query.page - 1) * query.pageSize;
+  const take = query.pageSize;
+
+  const [members, total] = await Promise.all([
+    organizationRepository.findUserOrganizations({
+      where,
+      orderBy,
+      skip,
+      take,
+    }),
+    organizationRepository.countUserOrganizations(where),
+  ]);
+
+  return organizationMapper.toListOrganizationsResponse({
+    items: members,
+    page: query.page,
+    pageSize: query.pageSize,
+    total,
+  });
+}
+
+async function getSettings(
+  request: Request,
+  organizationId: string,
+): Promise<OrganizationSettingsResponse> {
+  const headers = fromNodeHeaders(request.headers);
+
+  let memberRoleResult;
+  try {
+    memberRoleResult = await auth.api.getActiveMemberRole({
+      headers,
+      query: { organizationId },
+    });
+  } catch (error) {
+    if (isAPIError(error) && error.statusCode < 500) {
+      throw new AppError(error.message, error.statusCode);
+    }
+    throw error;
+  }
+
+  const organization = await organizationRepository.findOrganizationById(organizationId);
+
+  if (!organization) {
+    throw new AppError('Skupina nebyla nalezena', 404);
+  }
+
+  const owner = await organizationRepository.findOrganizationOwner(organizationId);
+
+  if (!owner) {
+    throw new AppError('Vlastník skupiny nebyl nalezen', 404);
+  }
+
+  return organizationMapper.toSettingsResponse({
+    organization,
+    owner,
+    currentUserRole: memberRoleResult?.role ?? null,
+  });
+}
+
+async function updateSettings(
+  request: Request,
+  organizationId: string,
+  input: UpdateOrganizationSettingsRequest,
+): Promise<OrganizationSettingsResponse> {
+  const headers = fromNodeHeaders(request.headers);
+
+  let memberRoleResult;
+  try {
+    memberRoleResult = await auth.api.getActiveMemberRole({
+      headers,
+      query: { organizationId },
+    });
+  } catch (error) {
+    if (isAPIError(error) && error.statusCode < 500) {
+      throw new AppError(error.message, error.statusCode);
+    }
+    throw error;
+  }
+
+  if (memberRoleResult?.role !== 'owner') {
+    throw new AppError('K úpravě nastavení nemáte oprávnění', 403);
+  }
+
+  await organizationRepository.updateOrganizationSettings(organizationId, {
+    name: input.name,
+    description: input.description,
+  });
+
+  return getSettings(request, organizationId);
 }
 
 async function deleteOrganization(request: Request, organizationId: string): Promise<void> {
@@ -135,11 +344,66 @@ async function deleteOrganization(request: Request, organizationId: string): Pro
   }
 }
 
+async function getOrganization(
+  requestingUser: RequestingUser,
+  organizationId: string,
+): Promise<OrganizationDetailResponse> {
+  const detail = await organizationRepository.findOrganizationDetailById(
+    organizationId,
+    requestingUser.id,
+  );
+
+  if (!detail) {
+    throw new AppError('Skupina nebyla nalezena', 404);
+  }
+
+  if (!detail.currentUserRole && !requestingUser.roles.includes('admin')) {
+    throw new AppError('Nemáte dostatečná oprávnění v této organizaci!', 403);
+  }
+
+  const colors = readMetadataColors(
+    detail.organization.metadata,
+    'tagColors',
+    organizationTagColorsSchema,
+  );
+  const tagColors =
+    colors ??
+    (detail.owner
+      ? await getPersonalTagColors(detail.owner.id, detail.organization.tags ?? [])
+      : []);
+  const response = organizationMapper.toOrganizationDetailResponse(detail);
+  const savedCategoryColors = readMetadataColors(
+    detail.organization.metadata,
+    'categoryColors',
+    organizationCategoryColorsSchema,
+  );
+  const groupCategories = await findGroupCategoryColors(organizationId);
+  const categoryColors = organizationCategoryColorsSchema.parse(
+    Array.from(
+      new Map([
+        ...(savedCategoryColors ?? []).map(({ name, color }) => [name, color] as const),
+        ...groupCategories.reverse().map(({ name, color }) => [name, color ?? 'green'] as const),
+      ]),
+      ([name, color]) => ({ name, color }),
+    ),
+  );
+  return {
+    ...response,
+    categories: [...new Set([...response.categories, ...groupCategories.map(({ name }) => name)])],
+    ...(tagColors.length ? { tagColors } : {}),
+    ...(categoryColors.length ? { categoryColors } : {}),
+  };
+}
+
 const organizationService = {
   createInvitation,
   respondToInvitation,
   createOrganization,
+  getOrganization,
   listMembers,
+  listOrganizations,
+  getSettings,
+  updateSettings,
   deleteOrganization,
 };
 

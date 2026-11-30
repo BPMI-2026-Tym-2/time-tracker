@@ -1,0 +1,31 @@
+import { z } from 'zod';
+
+export const tagColorSchema = z.enum(['blue', 'orange', 'green', 'red', 'purple', 'pink', 'gray']);
+
+const createRequest = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Chybějící povinné údaje')
+    .max(200, 'Název může mít nejvýše 200 znaků.'),
+  description: z.string().trim().max(2000, 'Popis může mít nejvýše 2 000 znaků.').optional(),
+  color: tagColorSchema.default('blue'),
+});
+
+const tagResponse = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  description: z.string().optional(),
+  color: tagColorSchema,
+});
+
+const listResponse = z.object({ items: z.array(tagResponse) });
+
+const groupListResponse = z.object({
+  items: z.array(tagResponse.extend({ organizationName: z.string() })),
+});
+
+export const tagSchema = { createRequest, tagResponse, listResponse, groupListResponse };
+export type CreateTagRequest = z.input<typeof createRequest>;
+export type TagInput = z.output<typeof createRequest>;
+export type TagResponse = z.infer<typeof tagResponse>;

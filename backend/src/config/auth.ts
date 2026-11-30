@@ -6,12 +6,13 @@ import { createAuthMiddleware, APIError } from 'better-auth/api';
 import { admin, oneTap, organization } from 'better-auth/plugins';
 import { ac, admin as adminRole, owner, member, user } from '@time-tracker/shared';
 import authService from '../modules/auth/auth.service.js';
+import { organizationHooks } from '../modules/organizations/organization.hooks.js';
 import type { AccessControl } from 'better-auth/plugins/access';
 
 export const authCorsConfig = {
   origin: env.corsOrigin,
   headers: 'Content-Type, Authorization',
-  methods: 'GET, POST, PUT, DELETE, OPTIONS',
+  methods: 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   credentials: 'true',
 } as const;
 
@@ -57,6 +58,31 @@ export const auth = betterAuth({
       creatorRole: 'owner',
       allowUserToCreateOrganization: true,
       cancelPendingInvitationsOnReInvite: true,
+      requireEmailVerificationOnInvitation: false,
+      organizationHooks,
+      schema: {
+        organization: {
+          additionalFields: {
+            description: {
+              type: 'string',
+              required: true,
+              input: true,
+            },
+            categories: {
+              type: 'string[]',
+              required: false,
+              defaultValue: [],
+              input: true,
+            },
+            tags: {
+              type: 'string[]',
+              required: false,
+              defaultValue: [],
+              input: true,
+            },
+          },
+        },
+      },
     }),
   ],
   user: {

@@ -4,12 +4,16 @@ import { once } from 'node:events';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
-import { activitySchema } from '@time-tracker/shared';
+import {
+  activityCalendarDate,
+  activitySchema,
+  pastActivityDateMessage,
+} from '@time-tracker/shared';
 import { app } from '../backend/src/app.js';
 import { env } from '../backend/src/config/env.js';
 import { prisma } from '../backend/src/db/prisma.js';
 
-describe('Zobrazení záznamníku (MongoDB)', () => {
+describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
   const runId = randomUUID();
   const organizationId = randomUUID();
   const emptyOrganizationId = randomUUID();
@@ -42,6 +46,17 @@ describe('Zobrazení záznamníku (MongoDB)', () => {
     const response = await fetch(baseURL + path, { headers: { Cookie: cookie } });
     assert.equal(response.status, 200);
     return activitySchema.listResponse.parse(await response.json());
+  }
+
+  function createActivity(path: string, body: object, cookie?: string) {
+    return fetch(baseURL + path, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(cookie && { Cookie: cookie }),
+      },
+      body: JSON.stringify(body),
+    });
   }
 
   before(async () => {
@@ -174,5 +189,67 @@ describe('Zobrazení záznamníku (MongoDB)', () => {
       });
       assert.equal(response.status, 400, query);
     }
+  });
+
+  const today = activityCalendarDate();
+  const interval = {
+    name: '  Plánování  ',
+    startedAt: `${today}T12:00:00Z`,
+    endedAt: `${today}T13:00:00Z`,
+  };
+
+  test('uloží osobní i skupinovou aktivitu do správného záznamníku', async () => {
+    const filters = `?from=${today}T11:00:00Z&to=${today}T14:00:00Z`;
+    const personal = await createActivity(personalPath, interval, memberCookie);
+    assert.equal(personal.status, 201);
+    const saved = activitySchema.activityResponse.parse(await personal.json());
+    assert.equal(saved.name, 'Plánování');
+    assert.equal(saved.startedAt.toISOString(), `${today}T12:00:00.000Z`);
+    assert.deepEqual((await readRecorder(personalPath + filters)).items, [saved]);
+    assert.deepEqual((await readRecorder(personalPath + filters, outsiderCookie)).items, []);
+    assert.deepEqual((await readRecorder(groupPath + filters)).items, []);
+
+    const quickInput = {
+      ...interval,
+      name: 'Porada',
+      description: '  Týmová porada  ',
+      recurrence: 'none',
+    };
+    const group = await createActivity(groupPath, quickInput, memberCookie);
+    assert.equal(group.status, 201);
+    const savedGroup = activitySchema.activityResponse.parse(await group.json());
+    assert.equal(savedGroup.description, 'Týmová porada');
+    assert.equal(savedGroup.recurrence, 'none');
+    assert.deepEqual((await readRecorder(groupPath + filters)).items, [savedGroup]);
+    assert.deepEqual((await readRecorder(personalPath + filters)).items, [saved]);
+  });
+
+  test('odmítne vytvoření osobní i skupinové aktivity před dneškem', async () => {
+    const yesterday = activityCalendarDate(new Date(Date.parse(interval.startedAt) - 86_400_000));
+    for (const path of [personalPath, groupPath]) {
+      const response = await createActivity(
+        path,
+        { ...interval, startedAt: `${yesterday}T12:00:00Z`, endedAt: `${yesterday}T13:00:00Z` },
+        memberCookie,
+      );
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error, pastActivityDateMessage);
+    }
+  });
+
+  test('odmítne nepřihlášené uživatele, nečleny a neplatné aktivity', async () => {
+    assert.equal((await createActivity(personalPath, interval)).status, 401);
+    assert.equal((await createActivity(groupPath, interval, outsiderCookie)).status, 403);
+
+    const count = await prisma.activity.count({ where: { userId: userIds[0] } });
+    for (const body of [
+      { ...interval, endedAt: interval.startedAt },
+      { ...interval, name: ' ' },
+      { ...interval, userId: userIds[1] },
+      { ...interval, organizationId: otherOrganizationId },
+    ]) {
+      assert.equal((await createActivity(personalPath, body, memberCookie)).status, 400);
+    }
+    assert.equal(await prisma.activity.count({ where: { userId: userIds[0] } }), count);
   });
 });

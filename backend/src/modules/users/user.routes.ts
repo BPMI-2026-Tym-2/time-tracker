@@ -1,11 +1,18 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../shared/http/async-handler.js';
 import { activityController } from '../activities/activity.controller.js';
+import { listGroupTags, tagController } from '../tags/tag.controller.js';
 import userController from './user.controller.js';
 
 export const userRouter = Router();
 
+const tags = tagController('personal');
+userRouter.get('/tags', asyncHandler(tags.list));
+userRouter.get('/group-tags', asyncHandler(listGroupTags));
+userRouter.post('/tags', asyncHandler(tags.create));
+
 userRouter.get('/profile', asyncHandler(userController.getProfile));
 userRouter.put('/profile', asyncHandler(userController.updateProfile));
 userRouter.get('/activities', asyncHandler(activityController.listPersonal));
+userRouter.post('/activities', asyncHandler(activityController.createPersonal));
 userRouter.delete('/:userId', asyncHandler(userController.deleteUser));

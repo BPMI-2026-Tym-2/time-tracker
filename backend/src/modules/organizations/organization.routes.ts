@@ -2,10 +2,24 @@ import { Router } from 'express';
 import { asyncHandler } from '../../shared/http/async-handler.js';
 import { requireOrganizationRole } from '../../shared/auth/require-organization-role.js';
 import { activityController } from '../activities/activity.controller.js';
+import { tagController } from '../tags/tag.controller.js';
 import organizationController from './organization.controller.js';
 
 const organizationRouter = Router();
+const tags = tagController('organization');
 
+organizationRouter.get(
+  '/:organizationId/tags',
+  requireOrganizationRole('owner', 'member'),
+  asyncHandler(tags.list),
+);
+organizationRouter.post(
+  '/:organizationId/tags',
+  requireOrganizationRole('owner', 'member'),
+  asyncHandler(tags.create),
+);
+
+organizationRouter.get('/', asyncHandler(organizationController.listOrganizations));
 organizationRouter.post('/', asyncHandler(organizationController.createOrganization));
 organizationRouter.post(
   '/:organizationId/invitations',
@@ -19,6 +33,7 @@ organizationRouter.post(
   '/invitations/:invitationId/reject',
   asyncHandler(organizationController.respondToInvitation('reject')),
 );
+organizationRouter.get('/:organizationId', asyncHandler(organizationController.getOrganization));
 organizationRouter.delete(
   '/:organizationId',
   requireOrganizationRole('owner'),
@@ -33,6 +48,20 @@ organizationRouter.get(
   '/:organizationId/activities',
   requireOrganizationRole('owner', 'member'),
   asyncHandler(activityController.listOrganization),
+);
+organizationRouter.post(
+  '/:organizationId/activities',
+  requireOrganizationRole('owner', 'member'),
+  asyncHandler(activityController.createOrganization),
+);
+
+organizationRouter.get(
+  '/:organizationId/settings',
+  asyncHandler(organizationController.getSettings),
+);
+organizationRouter.patch(
+  '/:organizationId/settings',
+  asyncHandler(organizationController.updateSettings),
 );
 
 export default organizationRouter;
