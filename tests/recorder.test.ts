@@ -7,6 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import {
   activityCalendarDate,
   activitySchema,
+  invalidActivityFieldMessage,
   pastActivityDateMessage,
 } from '@time-tracker/shared';
 import { app } from '../backend/src/app.js';
@@ -55,6 +56,14 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
         'Content-Type': 'application/json',
         ...(cookie && { Cookie: cookie }),
       },
+      body: JSON.stringify(body),
+    });
+  }
+
+  function patchActivity(path: string, body: object, cookie = memberCookie) {
+    return fetch(baseURL + path, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify(body),
     });
   }
@@ -112,6 +121,13 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     }
     try {
       await prisma.activity.deleteMany({ where: { userId: { in: userIds } } });
+      await prisma.category.deleteMany({
+        where: {
+          OR: [{ userId: { in: userIds } }, { organizationId: { in: organizationIds } }],
+        },
+      });
+      await prisma.personalTag.deleteMany({ where: { userId: { in: userIds } } });
+      await prisma.tag.deleteMany({ where: { organizationId: { in: organizationIds } } });
       await prisma.member.deleteMany({ where: { organizationId: { in: organizationIds } } });
       await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
       await prisma.session.deleteMany({ where: { userId: { in: userIds } } });
@@ -287,5 +303,140 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       assert.equal((await createActivity(personalPath, body, memberCookie)).status, 400);
     }
     assert.equal(await prisma.activity.count({ where: { userId: userIds[0] } }), count);
+  });
+
+  test('průběžně ukládá změny údajů, výběr kategorií a štítků i sdílení', async () => {
+    const userId = userIds[0];
+    const startedAt = '2026-11-18T09:00:00Z';
+    const endedAt = '2026-11-18T10:00:00Z';
+    const saveFrom = '2026-11-19T09:00:00+01:00';
+    const saveTo = '2026-11-19T10:00:00+01:00';
+    const [activity, category, tag, groupCategory, groupTag] = await Promise.all([
+      prisma.activity.create({ data: { userId, name: 'Původní název', startedAt, endedAt } }),
+      prisma.category.create({ data: { userId, name: 'Osobní kategorie' } }),
+      prisma.personalTag.create({
+        data: { id: randomUUID(), userId, name: 'Osobní štítek', color: 'blue' },
+      }),
+      prisma.category.create({ data: { organizationId, name: 'Skupinová kategorie' } }),
+      prisma.tag.create({ data: { organizationId, name: 'Skupinový štítek' } }),
+    ]);
+    const detailPath = `${personalPath}/${activity.id}`;
+    const sharedPath = `${groupPath}/${activity.id}`;
+    const headers = { Cookie: memberCookie };
+
+    const renamed = await patchActivity(detailPath, { name: '  Nový název  ' });
+    assert.equal(renamed.status, 200);
+    const renamedDetail = activitySchema.detailResponse.parse(await renamed.json());
+    assert.equal(renamedDetail.name, 'Nový název');
+    assert.equal(renamedDetail.description, undefined);
+    assert.equal(renamedDetail.startedAt.toISOString(), new Date(startedAt).toISOString());
+
+    const patches = [
+      { description: '  Nový popis  ' },
+      { startedAt: saveFrom, endedAt: saveTo },
+      { endedAt: '2026-11-19T10:30:00+01:00' },
+      { categoryIds: [category.id, category.id] },
+      { tagIds: [tag.id] },
+      { sharedOrganizationIds: [organizationId] },
+    ];
+    let saved = renamedDetail;
+    for (const patch of patches) {
+      const response = await patchActivity(detailPath, patch);
+      assert.equal(response.status, 200, JSON.stringify(patch));
+      saved = activitySchema.detailResponse.parse(await response.json());
+    }
+    assert.deepEqual(saved, {
+      ...renamedDetail,
+      description: 'Nový popis',
+      startedAt: new Date(saveFrom),
+      endedAt: new Date('2026-11-19T09:30:00Z'),
+      categoryIds: [category.id],
+      tagIds: [tag.id],
+      sharedOrganizationIds: [organizationId],
+    });
+    assert.ok((await readRecorder(groupPath)).items.some(({ id }) => id === activity.id));
+    const shared = await fetch(baseURL + sharedPath, { headers });
+    assert.equal(shared.status, 200);
+    assert.deepEqual(activitySchema.detailResponse.parse(await shared.json()), saved);
+
+    const invalidPatches = [
+      {},
+      { name: '   ', description: 'Změna se neuloží' },
+      { description: '' },
+      { startedAt: '', endedAt: saveTo },
+      { startedAt: saved.endedAt.toISOString() },
+      { endedAt: saveFrom },
+      { startedAt: saveTo, endedAt: saveFrom },
+      { categoryIds: [groupCategory.id] },
+      { tagIds: [groupTag.id] },
+      { sharedOrganizationIds: [organizationId, otherOrganizationId] },
+      { userId: userIds[1] },
+    ];
+    for (const patch of invalidPatches) {
+      const invalid = await patchActivity(detailPath, patch);
+      assert.equal(invalid.status, 400, JSON.stringify(patch));
+      assert.deepEqual(await invalid.json(), { error: invalidActivityFieldMessage });
+    }
+    assert.equal((await patchActivity(detailPath, { name: 'Cizí změna' }, '')).status, 401);
+    assert.equal(
+      (await patchActivity(detailPath, { name: 'Cizí změna' }, ownerCookie)).status,
+      404,
+    );
+    assert.equal(
+      (await patchActivity(sharedPath, { name: 'Cizí změna' }, ownerCookie)).status,
+      404,
+    );
+    assert.equal(
+      (await patchActivity(sharedPath, { name: 'Cizí změna' }, outsiderCookie)).status,
+      403,
+    );
+    const afterInvalid = await fetch(baseURL + detailPath, { headers });
+    assert.deepEqual(activitySchema.detailResponse.parse(await afterInvalid.json()), saved);
+
+    const cleared = await patchActivity(sharedPath, {
+      categoryIds: [],
+      tagIds: [],
+      sharedOrganizationIds: [],
+    });
+    assert.equal(cleared.status, 200);
+    assert.deepEqual(activitySchema.detailResponse.parse(await cleared.json()), {
+      ...saved,
+      categoryIds: [],
+      tagIds: [],
+      sharedOrganizationIds: [],
+    });
+    assert.equal((await fetch(baseURL + sharedPath, { headers })).status, 404);
+    assert.ok((await readRecorder(groupPath)).items.every(({ id }) => id !== activity.id));
+
+    const groupActivity = await prisma.activity.create({
+      data: { userId, organizationId, name: 'Skupinová aktivita', startedAt, endedAt },
+    });
+    const groupSave = await patchActivity(`${groupPath}/${groupActivity.id}`, {
+      categoryIds: [groupCategory.id],
+      tagIds: [groupTag.id],
+    });
+    assert.equal(groupSave.status, 200);
+    const groupDetail = activitySchema.detailResponse.parse(await groupSave.json());
+    assert.deepEqual(groupDetail.categoryIds, [groupCategory.id]);
+    assert.deepEqual(groupDetail.tagIds, [groupTag.id]);
+  });
+
+  test('souběžné změny začátku a konce zachovají platný interval', async () => {
+    const activity = await prisma.activity.create({
+      data: {
+        userId: userIds[0],
+        name: 'Souběžné úpravy',
+        startedAt: '2026-11-18T09:00:00Z',
+        endedAt: '2026-11-18T10:00:00Z',
+      },
+    });
+    const detailPath = `${personalPath}/${activity.id}`;
+    const responses = await Promise.all([
+      patchActivity(detailPath, { startedAt: '2026-11-18T09:45:00Z' }),
+      patchActivity(detailPath, { endedAt: '2026-11-18T09:15:00Z' }),
+    ]);
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 400]);
+    const saved = await prisma.activity.findUniqueOrThrow({ where: { id: activity.id } });
+    assert.ok(saved.startedAt < saved.endedAt);
   });
 });

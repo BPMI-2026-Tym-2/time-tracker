@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { activitySchema } from '@time-tracker/shared';
+import { activitySchema, invalidActivityFieldMessage } from '@time-tracker/shared';
 import { AppError } from '../../shared/errors/app-error.js';
 import { sendData } from '../../shared/http/response.js';
 import { activityService } from './activity.service.js';
@@ -53,16 +53,33 @@ async function createOrganization(request: Request, response: Response): Promise
   await createActivity(request, response, request.organization.id);
 }
 
-async function getDetail(request: Request, response: Response): Promise<void> {
+function detailAccess(request: Request) {
   if (!request.user) {
     throw new AppError('Platnost přihlášení vypršela. Přihlaste se prosím znovu', 401);
   }
 
   const { activityId } = activitySchema.detailParams.parse(request.params);
-  const result = await activityService.getActivityDetail(
+  return { activityId, userId: request.user.id, organizationId: request.organization?.id };
+}
+
+async function getDetail(request: Request, response: Response): Promise<void> {
+  const { activityId, userId, organizationId } = detailAccess(request);
+  const result = await activityService.getActivityDetail(activityId, userId, organizationId);
+  sendData(response, activitySchema.detailResponse.parse(result));
+}
+
+async function updateDetail(request: Request, response: Response): Promise<void> {
+  const { activityId, userId, organizationId } = detailAccess(request);
+  const input = activitySchema.updateRequest.safeParse(request.body);
+  if (!input.success) {
+    throw new AppError(invalidActivityFieldMessage, 400);
+  }
+
+  const result = await activityService.updateActivity(
     activityId,
-    request.user.id,
-    request.organization?.id,
+    input.data,
+    userId,
+    organizationId,
   );
   sendData(response, activitySchema.detailResponse.parse(result));
 }
@@ -73,4 +90,5 @@ export const activityController = {
   createPersonal,
   createOrganization,
   getDetail,
+  updateDetail,
 };

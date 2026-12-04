@@ -4,6 +4,19 @@ import type { TagInput } from '@time-tracker/shared';
 
 export type TagScope = { userId: string } | { organizationId: string };
 
+export async function findScopedTagsByIds(
+  db: Prisma.TransactionClient,
+  userId: string,
+  organizationId: string | null,
+  ids: string[],
+) {
+  if (!ids.length) return [];
+  const where = { id: { in: ids } };
+  return organizationId
+    ? db.tag.findMany({ where: { ...where, organizationId } })
+    : db.personalTag.findMany({ where: { ...where, userId } });
+}
+
 export function findTags(scope: TagScope, db: Prisma.TransactionClient = prisma) {
   const orderBy = [{ name: 'asc' }, { id: 'asc' }] as const;
   return 'userId' in scope

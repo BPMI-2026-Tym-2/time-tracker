@@ -1,25 +1,11 @@
-import type { Prisma } from '@prisma/client';
 import type { CreateCategoryRequest } from '@time-tracker/shared';
 import { prisma } from '../../db/prisma.js';
 import { AppError } from '../../shared/errors/app-error.js';
 
-import { findTags, insertTag } from '../tags/tag.repository.js';
+import { findScopedTagsByIds, findTags, insertTag } from '../tags/tag.repository.js';
 import { normalizeTagName, tagId } from '../tags/tag.service.js';
 
 const organization = { select: { name: true } } as const;
-
-export async function readCategoryTags(
-  db: Prisma.TransactionClient,
-  userId: string,
-  organizationId: string | null,
-  ids: string[],
-) {
-  if (!ids.length) return [];
-  const where = { id: { in: ids } };
-  return organizationId
-    ? db.tag.findMany({ where: { ...where, organizationId } })
-    : db.personalTag.findMany({ where: { ...where, userId } });
-}
 
 export function findPersonalCategoryColors(userId: string, names: string[]) {
   return prisma.category.findMany({
@@ -77,7 +63,7 @@ export async function insertCategory(userId: string, input: CreateCategoryReques
       });
       if (!group) throw new AppError('Skupina nebyla nalezena.', 404);
     }
-    const tags = [...(await readCategoryTags(tx, userId, organizationId ?? null, ids))];
+    const tags = [...(await findScopedTagsByIds(tx, userId, organizationId ?? null, ids))];
     if (tags.length !== ids.length)
       throw new AppError('Některé štítky nejsou v tomto rozsahu dostupné.', 400);
     if (names.length) {
