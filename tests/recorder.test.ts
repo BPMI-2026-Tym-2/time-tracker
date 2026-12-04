@@ -141,6 +141,42 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     assert.deepEqual(await readRecorder(groupPath, ownerCookie), group);
   });
 
+  test('detail vlastní aktivity vrátí údaje záznamníku včetně skupin sdílení', async () => {
+    const [personal] = (await readRecorder(personalPath)).items;
+    const [shared, group] = (await readRecorder(groupPath)).items;
+    const personalDetail = `${personalPath}/${personal.id}`;
+    const groupDetail = `${groupPath}/${group.id}`;
+    const headers = { Cookie: memberCookie };
+
+    const personalResponse = await fetch(baseURL + personalDetail, { headers });
+    assert.equal(personalResponse.status, 200);
+    assert.deepEqual(activitySchema.detailResponse.parse(await personalResponse.json()), {
+      ...personal,
+      organizationId: null,
+      sharedOrganizationIds: [],
+    });
+
+    const groupResponse = await fetch(baseURL + groupDetail, { headers });
+    assert.equal(groupResponse.status, 200);
+    assert.deepEqual(activitySchema.detailResponse.parse(await groupResponse.json()), {
+      ...group,
+      organizationId,
+      sharedOrganizationIds: [organizationId],
+    });
+
+    assert.equal((await fetch(baseURL + personalDetail)).status, 401);
+    assert.equal(
+      (await fetch(baseURL + personalDetail, { headers: { Cookie: outsiderCookie } })).status,
+      404,
+    );
+    assert.equal((await fetch(`${baseURL}${personalPath}/${group.id}`, { headers })).status, 404);
+    assert.equal((await fetch(`${baseURL}${groupPath}/${shared.id}`, { headers })).status, 404);
+    assert.equal(
+      (await fetch(baseURL + groupDetail, { headers: { Cookie: outsiderCookie } })).status,
+      403,
+    );
+  });
+
   test('období, kategorie a štítky se filtrují společně a prázdný výsledek zachová stav záznamníku', async () => {
     const filters = '&categoryId=other&categoryId=%20work%20&tagId=planning';
     const overlap = await readRecorder(

@@ -1,6 +1,7 @@
 import {
   activityCalendarDate,
   pastActivityDateMessage,
+  type ActivityDetailResponse,
   type ActivityResponse,
   type CreateActivityInput,
   type ListActivitiesQuery,
@@ -37,4 +38,21 @@ async function createActivity(
   return activityMapper.toActivityResponse(activity);
 }
 
-export const activityService = { listActivities, createActivity };
+async function getOwnedActivity(activityId: string, userId: string, organizationId?: string) {
+  const activity = await activityRepository.findOwnedActivity(activityId, userId, organizationId);
+  if (!activity) {
+    throw new AppError('Aktivita nebyla nalezena.', 404);
+  }
+  return activity;
+}
+
+async function getActivityDetail(
+  activityId: string,
+  userId: string,
+  organizationId?: string,
+): Promise<ActivityDetailResponse> {
+  const activity = await getOwnedActivity(activityId, userId, organizationId);
+  return activityMapper.toActivityDetailResponse(activity);
+}
+
+export const activityService = { listActivities, createActivity, getActivityDetail };

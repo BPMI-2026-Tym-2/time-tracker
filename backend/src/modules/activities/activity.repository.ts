@@ -69,4 +69,27 @@ function createActivity(input: CreateActivityInput, userId: string, organization
   });
 }
 
-export const activityRepository = { findActivities, hasActivities, createActivity };
+function ownedActivityFilter(
+  activityId: string,
+  userId: string,
+  organizationId?: string,
+): Prisma.ActivityWhereUniqueInput {
+  return {
+    ...recorderFilter(organizationId ? { organizationId } : { userId }),
+    id: activityId,
+    userId,
+  };
+}
+
+function findOwnedActivity(activityId: string, userId: string, organizationId?: string) {
+  return prisma.activity.findUnique({
+    where: ownedActivityFilter(activityId, userId, organizationId),
+  });
+}
+
+export const activityRepository = {
+  findActivities,
+  hasActivities,
+  createActivity,
+  findOwnedActivity,
+};

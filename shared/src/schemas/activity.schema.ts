@@ -60,15 +60,30 @@ const activityResponse = z.object({
   tagIds: z.array(id),
 });
 
+const detailParams = z.object({ activityId: id });
+
+const detailResponse = activityResponse.extend({
+  organizationId: id.nullable(),
+  sharedOrganizationIds: z.array(id),
+});
+
 const listResponse = z.object({
   items: z.array(activityResponse),
   hasActivities: z.boolean(),
 });
 
-export const activitySchema = { listQuery, createRequest, activityResponse, listResponse };
+export const activitySchema = {
+  listQuery,
+  createRequest,
+  activityResponse,
+  detailParams,
+  detailResponse,
+  listResponse,
+};
 
 export type CreateActivityRequest = z.input<typeof createRequest>;
 export type CreateActivityInput = z.output<typeof createRequest>;
 export type ActivityResponse = z.infer<typeof activityResponse>;
+export type ActivityDetailResponse = z.infer<typeof detailResponse>;
 export type ListActivitiesQuery = z.infer<typeof listQuery>;
 export type ListActivitiesResponse = z.infer<typeof listResponse>;

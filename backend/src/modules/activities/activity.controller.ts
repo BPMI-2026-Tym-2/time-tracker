@@ -53,9 +53,24 @@ async function createOrganization(request: Request, response: Response): Promise
   await createActivity(request, response, request.organization.id);
 }
 
+async function getDetail(request: Request, response: Response): Promise<void> {
+  if (!request.user) {
+    throw new AppError('Platnost přihlášení vypršela. Přihlaste se prosím znovu', 401);
+  }
+
+  const { activityId } = activitySchema.detailParams.parse(request.params);
+  const result = await activityService.getActivityDetail(
+    activityId,
+    request.user.id,
+    request.organization?.id,
+  );
+  sendData(response, activitySchema.detailResponse.parse(result));
+}
+
 export const activityController = {
   listPersonal,
   listOrganization,
   createPersonal,
   createOrganization,
+  getDetail,
 };

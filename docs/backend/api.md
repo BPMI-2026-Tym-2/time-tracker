@@ -25,6 +25,15 @@ JSON požadavek obsahuje `name` (1 až 200 znaků po oříznutí), `startedAt` a
 `endedAt` (ISO 8601 s časovou zónou). Konec musí být po začátku. Odpověď `201`
 obsahuje uloženou aktivitu ve stejném formátu jako položka seznamu.
 
+### Detail vlastní aktivity
+
+- `GET /api/users/activities/:activityId` vrací detail vlastní aktivity z osobního záznamníku.
+- `GET /api/organizations/:organizationId/activities/:activityId` vrací detail vlastní aktivity uložené ve skupině nebo s ní sdílené. Vyžaduje členství ve skupině.
+
+Odpověď `200` obsahuje stejná pole jako položka seznamu a navíc `organizationId`
+(`null` pro osobní aktivitu) a `sharedOrganizationIds`. Pro cizí aktivitu
+nebo ID mimo vybraný záznamník vrací API `404`.
+
 ## Tasks
 
 ### `POST /tasks`
