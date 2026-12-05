@@ -12,6 +12,7 @@ export function activityCalendarDate(date = new Date()) {
 }
 
 export const pastActivityDateMessage = 'Aktivity nelze vytvářet do minulosti.';
+export const invalidActivityFieldMessage = 'Špatně vyplněné pole.';
 
 const id = z.string().min(1);
 const filterId = z.string().trim().min(1);
@@ -34,11 +35,12 @@ const listQuery = z
   });
 
 const recurrence = z.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']);
+const name = z.string().trim().min(1, 'Zadejte název aktivity.').max(200);
 const description = z.string().trim().max(2000);
 
 const createRequest = z
   .strictObject({
-    name: z.string().trim().min(1, 'Zadejte název aktivity.').max(200),
+    name,
     description: description.optional(),
     recurrence: recurrence.optional(),
     startedAt: dateTime,
@@ -49,7 +51,25 @@ const createRequest = z
     message: 'Konec aktivity musí být po jejím začátku.',
   });
 
-const params = z.strictObject({ activityId: z.uuid('Neplatné ID aktivity.') });
+const selectionIds = z.array(filterId).transform((ids) => [...new Set(ids)]);
+
+const updateRequest = z
+  .strictObject({
+    name: name.optional(),
+    description: description.min(1).optional(),
+    startedAt: dateTime.optional(),
+    endedAt: dateTime.optional(),
+    categoryIds: selectionIds.optional(),
+    tagIds: selectionIds.optional(),
+    sharedOrganizationIds: selectionIds.optional(),
+  })
+  .refine((input) => Object.keys(input).length > 0)
+  .refine(({ startedAt, endedAt }) => !startedAt || !endedAt || startedAt < endedAt, {
+    path: ['endedAt'],
+    message: 'Konec aktivity musí být po jejím začátku.',
+  });
+
+const shareParams = z.strictObject({ activityId: z.uuid('Neplatné ID aktivity.') });
 
 const shareRequest = z.strictObject({
   organizationIds: z
@@ -70,6 +90,13 @@ const activityResponse = z.object({
   tagIds: z.array(id),
 });
 
+const detailParams = z.object({ activityId: id });
+
+const detailResponse = activityResponse.extend({
+  organizationId: id.nullable(),
+  sharedOrganizationIds: z.array(id),
+});
+
 const listResponse = z.object({
   items: z.array(activityResponse),
   hasActivities: z.boolean(),
@@ -78,15 +105,21 @@ const listResponse = z.object({
 export const activitySchema = {
   listQuery,
   createRequest,
-  params,
-  shareRequest,
+  updateRequest,
   activityResponse,
+  detailParams,
+  detailResponse,
+  shareParams,
+  shareRequest,
   listResponse,
 };
 
 export type CreateActivityRequest = z.input<typeof createRequest>;
 export type CreateActivityInput = z.output<typeof createRequest>;
+export type UpdateActivityRequest = z.input<typeof updateRequest>;
+export type UpdateActivityInput = z.output<typeof updateRequest>;
+export type ShareActivityInput = z.output<typeof shareRequest>;
 export type ActivityResponse = z.infer<typeof activityResponse>;
+export type ActivityDetailResponse = z.infer<typeof detailResponse>;
 export type ListActivitiesQuery = z.infer<typeof listQuery>;
 export type ListActivitiesResponse = z.infer<typeof listResponse>;
-export type ShareActivityInput = z.output<typeof shareRequest>;

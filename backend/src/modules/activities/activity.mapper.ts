@@ -1,5 +1,5 @@
 import type { Activity } from '@prisma/client';
-import type { ActivityResponse } from '@time-tracker/shared';
+import type { ActivityDetailResponse, ActivityResponse } from '@time-tracker/shared';
 
 function toActivityResponse(activity: Activity): ActivityResponse {
   return {
@@ -14,4 +14,12 @@ function toActivityResponse(activity: Activity): ActivityResponse {
   };
 }
 
-export const activityMapper = { toActivityResponse };
+function toActivityDetailResponse(activity: Activity): ActivityDetailResponse {
+  return {
+    ...toActivityResponse(activity),
+    organizationId: activity.organizationId,
+    sharedOrganizationIds: activity.sharedOrganizationIds,
+  };
+}
+
+export const activityMapper = { toActivityResponse, toActivityDetailResponse };

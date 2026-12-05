@@ -1,15 +1,22 @@
 import { ActivityRecurrence, type Prisma } from '@prisma/client';
-import type { CreateActivityInput, ListActivitiesQuery } from '@time-tracker/shared';
+import type {
+  CreateActivityInput,
+  ListActivitiesQuery,
+  UpdateActivityInput,
+} from '@time-tracker/shared';
 import { isPrismaError } from '../../db/prisma-errors.js';
 import { prisma } from '../../db/prisma.js';
+import { findScopedTagsByIds } from '../tags/tag.repository.js';
 
 export type ActivityRecorder = { userId: string } | { organizationId: string };
+
+const withoutOrganization = [{ organizationId: null }, { organizationId: { isSet: false } }];
 
 function recorderFilter(recorder: ActivityRecorder): Prisma.ActivityWhereInput {
   if ('userId' in recorder) {
     return {
       userId: recorder.userId,
-      OR: [{ organizationId: null }, { organizationId: { isSet: false } }],
+      OR: withoutOrganization,
     };
   }
 
@@ -70,6 +77,81 @@ function createActivity(input: CreateActivityInput, userId: string, organization
   });
 }
 
+function ownedActivityFilter(
+  activityId: string,
+  userId: string,
+  organizationId?: string,
+): Prisma.ActivityWhereUniqueInput {
+  return {
+    ...recorderFilter(organizationId ? { organizationId } : { userId }),
+    id: activityId,
+    userId,
+  };
+}
+
+function findOwnedActivity(activityId: string, userId: string, organizationId?: string) {
+  return prisma.activity.findUnique({
+    where: ownedActivityFilter(activityId, userId, organizationId),
+  });
+}
+
+function countAssignableCategories(ids: string[], userId: string, organizationId: string | null) {
+  return prisma.category.count({
+    where: {
+      id: { in: ids },
+      ...(organizationId ? { organizationId } : { userId, OR: withoutOrganization }),
+    },
+  });
+}
+
+async function countAssignableTags(ids: string[], userId: string, organizationId: string | null) {
+  const tags = await findScopedTagsByIds(prisma, userId, organizationId, ids);
+  return tags.length;
+}
+
+function countShareableOrganizations(ids: string[], userId: string) {
+  return prisma.organization.count({
+    where: {
+      id: { in: ids },
+      members: { some: { userId, role: { in: ['owner', 'member'] } } },
+    },
+  });
+}
+
+async function updateOwnedActivity(
+  activityId: string,
+  input: UpdateActivityInput,
+  userId: string,
+  organizationId?: string,
+) {
+  const { startedAt, endedAt, sharedOrganizationIds } = input;
+  try {
+    return await prisma.activity.update({
+      where: {
+        ...ownedActivityFilter(activityId, userId, organizationId),
+        // Check a single changed endpoint against the other endpoint at write time.
+        ...(startedAt && !endedAt && { endedAt: { gt: startedAt } }),
+        ...(endedAt && !startedAt && { startedAt: { lt: endedAt } }),
+      },
+      data: {
+        ...input,
+        ...(sharedOrganizationIds && {
+          shareMessages: {
+            deleteMany: {
+              where: { organizationId: { notIn: sharedOrganizationIds } },
+            },
+          },
+        }),
+      },
+    });
+  } catch (error) {
+    if (isPrismaError(error) && error.code === 'P2025') {
+      return null;
+    }
+    throw error;
+  }
+}
+
 function findActivityById(id: string) {
   return prisma.activity.findUnique({ where: { id } });
 }
@@ -121,6 +203,11 @@ export const activityRepository = {
   findActivities,
   hasActivities,
   createActivity,
+  findOwnedActivity,
+  countAssignableCategories,
+  countAssignableTags,
+  countShareableOrganizations,
+  updateOwnedActivity,
   findActivityById,
   findMemberOrganizationIds,
   shareActivity,

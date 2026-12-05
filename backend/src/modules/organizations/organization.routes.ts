@@ -54,6 +54,16 @@ organizationRouter.post(
   requireOrganizationRole('owner', 'member'),
   asyncHandler(activityController.createOrganization),
 );
+organizationRouter.get(
+  '/:organizationId/activities/:activityId',
+  requireOrganizationRole('owner', 'member'),
+  asyncHandler(activityController.getDetail),
+);
+organizationRouter.patch(
+  '/:organizationId/activities/:activityId',
+  requireOrganizationRole('owner', 'member'),
+  asyncHandler(activityController.updateDetail),
+);
 
 organizationRouter.get(
   '/:organizationId/settings',
