@@ -59,19 +59,30 @@ async function shareActivity(
     throw new AppError('Aktivitu lze sdílet pouze se skupinami, jejichž jste členem.', 403);
   }
 
+  const sharedActivity = await activityRepository.shareActivity(
+    activityId,
+    userId,
+    organizationIds,
+    message,
+  );
+  if (sharedActivity) {
+    return activityMapper.toActivityResponse(sharedActivity);
+  }
+
+  const currentActivity = await activityRepository.findActivityById(activityId);
+  if (!currentActivity) {
+    throw new AppError('Aktivita neexistuje.', 404);
+  }
+
   const alreadySharedOrganizationIds = organizationIds.filter(
-    (id) => id === activity.organizationId || activity.sharedOrganizationIds.includes(id),
+    (id) =>
+      id === currentActivity.organizationId || currentActivity.sharedOrganizationIds.includes(id),
   );
   if (alreadySharedOrganizationIds.length > 0) {
     throw new AppError('Aktivita je již sdílena.', 409, { alreadySharedOrganizationIds });
   }
 
-  const sharedActivity = await activityRepository.shareActivity(
-    activityId,
-    organizationIds,
-    message,
-  );
-  return activityMapper.toActivityResponse(sharedActivity);
+  throw new AppError('Internal server error', 500);
 }
 
 export const activityService = { listActivities, createActivity, shareActivity };

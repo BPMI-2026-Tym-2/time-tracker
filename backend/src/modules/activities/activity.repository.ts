@@ -1,5 +1,6 @@
 import { ActivityRecurrence, type Prisma } from '@prisma/client';
 import type { CreateActivityInput, ListActivitiesQuery } from '@time-tracker/shared';
+import { isPrismaError } from '../../db/prisma-errors.js';
 import { prisma } from '../../db/prisma.js';
 
 export type ActivityRecorder = { userId: string } | { organizationId: string };
@@ -81,18 +82,39 @@ async function findMemberOrganizationIds(userId: string, organizationIds: string
   return new Set(members.map(({ organizationId }) => organizationId));
 }
 
-function shareActivity(id: string, organizationIds: string[], message?: string) {
-  return prisma.activity.update({
-    where: { id },
-    data: {
-      sharedOrganizationIds: { push: organizationIds },
-      ...(message && {
-        shareMessages: {
-          push: organizationIds.map((organizationId) => ({ organizationId, message })),
-        },
-      }),
-    },
-  });
+async function shareActivity(
+  id: string,
+  userId: string,
+  organizationIds: string[],
+  message?: string,
+) {
+  try {
+    return await prisma.activity.update({
+      where: {
+        id,
+        userId,
+        OR: [
+          { organizationId: null },
+          { organizationId: { isSet: false } },
+          { organizationId: { notIn: organizationIds } },
+        ],
+        NOT: { sharedOrganizationIds: { hasSome: organizationIds } },
+      },
+      data: {
+        sharedOrganizationIds: { push: organizationIds },
+        ...(message && {
+          shareMessages: {
+            push: organizationIds.map((organizationId) => ({ organizationId, message })),
+          },
+        }),
+      },
+    });
+  } catch (error) {
+    if (isPrismaError(error) && error.code === 'P2025') {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export const activityRepository = {

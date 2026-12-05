@@ -179,4 +179,37 @@ describe('Sdílení aktivity se skupinou (MongoDB)', () => {
     assert.deepEqual(shared.sharedOrganizationIds, [behId]);
     assert.deepEqual(shared.shareMessages, []);
   });
+
+  test('souběžné sdílení se stejnou skupinou uloží jen jednu zprávu', async () => {
+    const id = randomUUID();
+    await prisma.activity.create({
+      data: {
+        id,
+        userId: userIds[0],
+        name: 'Souběžné sdílení',
+        startedAt: '2026-11-16T09:00:00Z',
+        endedAt: '2026-11-16T10:00:00Z',
+      },
+    });
+    const selections = [
+      { organizationIds: [turistikaId], message: 'První zpráva' },
+      { organizationIds: [turistikaId, behId], message: 'Druhá zpráva' },
+    ];
+    const responses = await Promise.all(selections.map((input) => share(id, input, terezaCookie)));
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
+    const conflict = responses.find(({ status }) => status === 409);
+    assert.ok(conflict);
+    assert.deepEqual(await conflict.json(), {
+      error: 'Aktivita je již sdílena.',
+      details: { alreadySharedOrganizationIds: [turistikaId] },
+    });
+
+    const winner = selections[responses.findIndex(({ status }) => status === 200)];
+    const stored = await findActivity(id);
+    assert.deepEqual(stored.sharedOrganizationIds, winner.organizationIds);
+    assert.deepEqual(
+      stored.shareMessages,
+      winner.organizationIds.map((organizationId) => ({ organizationId, message: winner.message })),
+    );
+  });
 });
