@@ -49,6 +49,16 @@ const createRequest = z
     message: 'Konec aktivity musí být po jejím začátku.',
   });
 
+const params = z.strictObject({ activityId: z.uuid('Neplatné ID aktivity.') });
+
+const shareRequest = z.strictObject({
+  organizationIds: z
+    .array(z.uuid('Neplatné ID skupiny.'))
+    .min(1, 'Není vybrána žádná skupina.')
+    .transform((ids) => [...new Set(ids)]),
+  message: description.optional(),
+});
+
 const activityResponse = z.object({
   id,
   name: z.string(),
@@ -65,10 +75,18 @@ const listResponse = z.object({
   hasActivities: z.boolean(),
 });
 
-export const activitySchema = { listQuery, createRequest, activityResponse, listResponse };
+export const activitySchema = {
+  listQuery,
+  createRequest,
+  params,
+  shareRequest,
+  activityResponse,
+  listResponse,
+};
 
 export type CreateActivityRequest = z.input<typeof createRequest>;
 export type CreateActivityInput = z.output<typeof createRequest>;
 export type ActivityResponse = z.infer<typeof activityResponse>;
 export type ListActivitiesQuery = z.infer<typeof listQuery>;
 export type ListActivitiesResponse = z.infer<typeof listResponse>;
+export type ShareActivityInput = z.output<typeof shareRequest>;

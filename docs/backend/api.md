@@ -25,6 +25,23 @@ JSON požadavek obsahuje `name` (1 až 200 znaků po oříznutí), `startedAt` a
 `endedAt` (ISO 8601 s časovou zónou). Konec musí být po začátku. Odpověď `201`
 obsahuje uloženou aktivitu ve stejném formátu jako položka seznamu.
 
+### Sdílení aktivity se skupinou
+
+`POST /api/users/activities/:activityId/share` nasdílí aktivitu se skupinami.
+Sdílet smí jen autor aktivity a jen se skupinami, jejichž je členem.
+
+JSON požadavek obsahuje `organizationIds` (alespoň jedno UUID skupiny, duplicity
+se sloučí) a volitelnou `message` (zpráva pro členy, nejvýše 2000 znaků po
+oříznutí). Zpráva se uloží ke každé vybrané skupině zvlášť. Odpověď `200`
+obsahuje aktivitu ve stejném formátu jako položka seznamu.
+
+- `400` – prázdný výběr skupin (`Není vybrána žádná skupina.`) nebo neplatný vstup,
+- `403` – uživatel není autor aktivity nebo není členem některé vybrané skupiny,
+- `404` – aktivita neexistuje,
+- `409` – aktivita už je s některou skupinou sdílená nebo v ní byla vytvořená. Nic se
+  nesdílí a `details.alreadySharedOrganizationIds` obsahuje tyto skupiny. Pro
+  „Pokračovat“ klient pošle požadavek znovu jen se zbývajícími skupinami.
+
 ## Tasks
 
 ### `POST /tasks`

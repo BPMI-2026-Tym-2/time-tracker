@@ -3,12 +3,12 @@
 Mapování chyb na HTTP odpovědi je jen v
 `backend/src/shared/errors/error-handler.ts`. Ostatní vrstvy chyby pouze vyhazují.
 
-| Zdroj chyby                             | HTTP status  | Tělo odpovědi                                                         |
-| --------------------------------------- | ------------ | --------------------------------------------------------------------- |
-| `AppError(message, statusCode)`         | `statusCode` | `{ error: message }`                                                  |
-| `APIError` z Better Auth (včetně hooků) | jeho status  | `{ error: message }`; status ≥ 500 se loguje a vrací generická zpráva |
-| `ZodError` (neplatný vstup)             | 400          | `{ error: 'Validation error', details: [...] }`                       |
-| Cokoli jiného                           | 500          | `{ error: 'Internal server error' }` (detail jen do logu)             |
+| Zdroj chyby                               | HTTP status  | Tělo odpovědi                                                         |
+| ----------------------------------------- | ------------ | --------------------------------------------------------------------- |
+| `AppError(message, statusCode, details?)` | `statusCode` | `{ error: message }`, případně `details`                              |
+| `APIError` z Better Auth (včetně hooků)   | jeho status  | `{ error: message }`; status ≥ 500 se loguje a vrací generická zpráva |
+| `ZodError` (neplatný vstup)               | 400          | `{ error: 'Validation error', details: [...] }`                       |
+| Cokoli jiného                             | 500          | `{ error: 'Internal server error' }` (detail jen do logu)             |
 
 ## Autentizace a autorizace
 

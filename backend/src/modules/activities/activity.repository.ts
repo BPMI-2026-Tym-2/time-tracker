@@ -69,4 +69,37 @@ function createActivity(input: CreateActivityInput, userId: string, organization
   });
 }
 
-export const activityRepository = { findActivities, hasActivities, createActivity };
+function findActivityById(id: string) {
+  return prisma.activity.findUnique({ where: { id } });
+}
+
+async function findMemberOrganizationIds(userId: string, organizationIds: string[]) {
+  const members = await prisma.member.findMany({
+    where: { userId, organizationId: { in: organizationIds } },
+    select: { organizationId: true },
+  });
+  return new Set(members.map(({ organizationId }) => organizationId));
+}
+
+function shareActivity(id: string, organizationIds: string[], message?: string) {
+  return prisma.activity.update({
+    where: { id },
+    data: {
+      sharedOrganizationIds: { push: organizationIds },
+      ...(message && {
+        shareMessages: {
+          push: organizationIds.map((organizationId) => ({ organizationId, message })),
+        },
+      }),
+    },
+  });
+}
+
+export const activityRepository = {
+  findActivities,
+  hasActivities,
+  createActivity,
+  findActivityById,
+  findMemberOrganizationIds,
+  shareActivity,
+};
