@@ -10,7 +10,10 @@ import { AppError } from './app-error.js';
 export const errorHandler: ErrorRequestHandler = (error, _request, response, _next) => {
   // Vlastní chyby s explicitním statusem (401, 403, 404, ...)
   if (error instanceof AppError) {
-    response.status(error.statusCode).json({ error: error.message });
+    response.status(error.statusCode).json({
+      error: error.message,
+      ...(error.details !== undefined && { details: error.details }),
+    });
     return;
   }
 

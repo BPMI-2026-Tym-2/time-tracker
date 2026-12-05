@@ -152,6 +152,53 @@ async function updateOwnedActivity(
   }
 }
 
+function findActivityById(id: string) {
+  return prisma.activity.findUnique({ where: { id } });
+}
+
+async function findMemberOrganizationIds(userId: string, organizationIds: string[]) {
+  const members = await prisma.member.findMany({
+    where: { userId, organizationId: { in: organizationIds } },
+    select: { organizationId: true },
+  });
+  return new Set(members.map(({ organizationId }) => organizationId));
+}
+
+async function shareActivity(
+  id: string,
+  userId: string,
+  organizationIds: string[],
+  message?: string,
+) {
+  try {
+    return await prisma.activity.update({
+      where: {
+        id,
+        userId,
+        OR: [
+          { organizationId: null },
+          { organizationId: { isSet: false } },
+          { organizationId: { notIn: organizationIds } },
+        ],
+        NOT: { sharedOrganizationIds: { hasSome: organizationIds } },
+      },
+      data: {
+        sharedOrganizationIds: { push: organizationIds },
+        ...(message && {
+          shareMessages: {
+            push: organizationIds.map((organizationId) => ({ organizationId, message })),
+          },
+        }),
+      },
+    });
+  } catch (error) {
+    if (isPrismaError(error) && error.code === 'P2025') {
+      return null;
+    }
+    throw error;
+  }
+}
+
 export const activityRepository = {
   findActivities,
   hasActivities,
@@ -161,4 +208,7 @@ export const activityRepository = {
   countAssignableTags,
   countShareableOrganizations,
   updateOwnedActivity,
+  findActivityById,
+  findMemberOrganizationIds,
+  shareActivity,
 };

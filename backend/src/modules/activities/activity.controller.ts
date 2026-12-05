@@ -84,6 +84,17 @@ async function updateDetail(request: Request, response: Response): Promise<void>
   sendData(response, activitySchema.detailResponse.parse(result));
 }
 
+async function share(request: Request, response: Response): Promise<void> {
+  if (!request.user) {
+    throw new AppError('Platnost přihlášení vypršela. Přihlaste se prosím znovu', 401);
+  }
+
+  const { activityId } = activitySchema.shareParams.parse(request.params);
+  const input = activitySchema.shareRequest.parse(request.body);
+  const result = await activityService.shareActivity(activityId, request.user.id, input);
+  sendData(response, activitySchema.activityResponse.parse(result));
+}
+
 export const activityController = {
   listPersonal,
   listOrganization,
@@ -91,4 +102,5 @@ export const activityController = {
   createOrganization,
   getDetail,
   updateDetail,
+  share,
 };

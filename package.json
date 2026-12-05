@@ -35,6 +35,7 @@
     "test:invitations": "node --import tsx --test tests/invitations.test.ts",
     "test:profile": "node --env-file-if-exists=backend/.env --import tsx --test tests/user-profile.test.ts",
     "test:recorder": "node --env-file-if-exists=backend/.env --import tsx --test tests/recorder.test.ts",
+    "test:activity-share": "node --env-file-if-exists=backend/.env --import tsx --test tests/activity-share.test.ts",
     "prepare": "husky",
     "postinstall": "npm run generate"
   },

@@ -7,6 +7,7 @@ import {
   type CreateActivityInput,
   type ListActivitiesQuery,
   type ListActivitiesResponse,
+  type ShareActivityInput,
   type UpdateActivityInput,
 } from '@time-tracker/shared';
 import { AppError } from '../../shared/errors/app-error.js';
@@ -94,9 +95,57 @@ async function updateActivity(
   return activityMapper.toActivityDetailResponse(updated);
 }
 
+async function shareActivity(
+  activityId: string,
+  userId: string,
+  { organizationIds, message }: ShareActivityInput,
+): Promise<ActivityResponse> {
+  const activity = await activityRepository.findActivityById(activityId);
+  if (!activity) {
+    throw new AppError('Aktivita neexistuje.', 404);
+  }
+  if (activity.userId !== userId) {
+    throw new AppError('Aktivitu může sdílet pouze její autor.', 403);
+  }
+
+  const memberOrganizationIds = await activityRepository.findMemberOrganizationIds(
+    userId,
+    organizationIds,
+  );
+  if (organizationIds.some((id) => !memberOrganizationIds.has(id))) {
+    throw new AppError('Aktivitu lze sdílet pouze se skupinami, jejichž jste členem.', 403);
+  }
+
+  const sharedActivity = await activityRepository.shareActivity(
+    activityId,
+    userId,
+    organizationIds,
+    message,
+  );
+  if (sharedActivity) {
+    return activityMapper.toActivityResponse(sharedActivity);
+  }
+
+  const currentActivity = await activityRepository.findActivityById(activityId);
+  if (!currentActivity) {
+    throw new AppError('Aktivita neexistuje.', 404);
+  }
+
+  const alreadySharedOrganizationIds = organizationIds.filter(
+    (id) =>
+      id === currentActivity.organizationId || currentActivity.sharedOrganizationIds.includes(id),
+  );
+  if (alreadySharedOrganizationIds.length > 0) {
+    throw new AppError('Aktivita je již sdílena.', 409, { alreadySharedOrganizationIds });
+  }
+
+  throw new AppError('Internal server error', 500);
+}
+
 export const activityService = {
   listActivities,
   createActivity,
   getActivityDetail,
   updateActivity,
+  shareActivity,
 };

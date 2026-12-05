@@ -17,4 +17,5 @@ userRouter.get('/activities', asyncHandler(activityController.listPersonal));
 userRouter.post('/activities', asyncHandler(activityController.createPersonal));
 userRouter.get('/activities/:activityId', asyncHandler(activityController.getDetail));
 userRouter.patch('/activities/:activityId', asyncHandler(activityController.updateDetail));
+userRouter.post('/activities/:activityId/share', asyncHandler(activityController.share));
 userRouter.delete('/:userId', asyncHandler(userController.deleteUser));
