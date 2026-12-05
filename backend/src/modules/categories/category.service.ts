@@ -1,7 +1,8 @@
 import type { CreateCategoryRequest } from '@time-tracker/shared';
 import { prisma } from '../../db/prisma.js';
 import { toCategoryResponse } from './category.mapper.js';
-import { findCategories, insertCategory, readCategoryTags } from './category.repository.js';
+import { findScopedTagsByIds } from '../tags/tag.repository.js';
+import { findCategories, insertCategory } from './category.repository.js';
 
 export async function listCategories(userId: string) {
   const categories = await findCategories(userId);
@@ -16,7 +17,7 @@ export async function listCategories(userId: string) {
       Array.from(
         idsByScope,
         async ([scope, ids]) =>
-          [scope, await readCategoryTags(prisma, userId, scope, [...ids])] as const,
+          [scope, await findScopedTagsByIds(prisma, userId, scope, [...ids])] as const,
       ),
     ),
   );

@@ -39,6 +39,11 @@ enum ActivityRecurrence {
   yearly
 }
 
+type ActivityShareMessage {
+  organizationId String
+  message        String
+}
+
 //Aktivita
 model Activity {
   id                    String   @id @default(uuid()) @map("_id")
@@ -52,6 +57,7 @@ model Activity {
   sharedOrganizationIds String[] @default([])
   categoryIds           String[] @default([])
   tagIds                String[] @default([])
+  shareMessages         ActivityShareMessage[]
 
   @@index([userId, organizationId, startedAt])
   @@index([organizationId, startedAt])
