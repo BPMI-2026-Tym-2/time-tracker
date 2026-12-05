@@ -35,3 +35,28 @@ export async function createActivity(input: CreateActivityRequest, organizationI
   if (!response.ok) throw new Error('Aktivitu se nepodařilo uložit. Zkuste to znovu.');
   return activitySchema.activityResponse.parse(await response.json());
 }
+
+export async function deleteActivity(activityId: string, organizationId?: string): Promise<void> {
+  const trimmedId = activityId.trim();
+  if (!trimmedId) {
+    throw new Error('Chybí identifikátor aktivity.');
+  }
+
+  const response = await fetch(`${activityUrl(organizationId)}/${encodeURIComponent(trimmedId)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    let message = 'Aktivitu se nepodařilo odstranit. Zkuste to prosím znovu.';
+    try {
+      const payload = (await response.json()) as { error?: unknown };
+      if (typeof payload.error === 'string' && payload.error.trim()) {
+        message = payload.error;
+      }
+    } catch {
+      // Response body is not JSON; keep default error message.
+    }
+    throw new Error(message);
+  }
+}
