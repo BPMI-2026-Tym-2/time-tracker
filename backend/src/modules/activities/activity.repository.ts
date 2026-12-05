@@ -124,7 +124,7 @@ async function updateOwnedActivity(
   userId: string,
   organizationId?: string,
 ) {
-  const { startedAt, endedAt } = input;
+  const { startedAt, endedAt, sharedOrganizationIds } = input;
   try {
     return await prisma.activity.update({
       where: {
@@ -133,7 +133,16 @@ async function updateOwnedActivity(
         ...(startedAt && !endedAt && { endedAt: { gt: startedAt } }),
         ...(endedAt && !startedAt && { startedAt: { lt: endedAt } }),
       },
-      data: input,
+      data: {
+        ...input,
+        ...(sharedOrganizationIds && {
+          shareMessages: {
+            deleteMany: {
+              where: { organizationId: { notIn: sharedOrganizationIds } },
+            },
+          },
+        }),
+      },
     });
   } catch (error) {
     if (isPrismaError(error) && error.code === 'P2025') {

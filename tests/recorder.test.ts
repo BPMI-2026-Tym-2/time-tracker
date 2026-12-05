@@ -439,4 +439,27 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     const saved = await prisma.activity.findUniqueOrThrow({ where: { id: activity.id } });
     assert.ok(saved.startedAt < saved.endedAt);
   });
+
+  test('odebrání skupiny smaže jen zprávy pro odebrané skupiny', async () => {
+    const retainedMessage = { organizationId: emptyOrganizationId, message: 'Zůstane' };
+    const activity = await prisma.activity.create({
+      data: {
+        userId: userIds[0],
+        name: 'Sdílená aktivita',
+        startedAt: '2026-11-18T09:00:00Z',
+        endedAt: '2026-11-18T10:00:00Z',
+        sharedOrganizationIds: [organizationId, emptyOrganizationId],
+        shareMessages: [{ organizationId, message: 'Původní zpráva' }, retainedMessage],
+      },
+    });
+
+    const response = await patchActivity(`${personalPath}/${activity.id}`, {
+      sharedOrganizationIds: [emptyOrganizationId],
+    });
+    assert.equal(response.status, 200);
+
+    const saved = await prisma.activity.findUniqueOrThrow({ where: { id: activity.id } });
+    assert.deepEqual(saved.sharedOrganizationIds, [emptyOrganizationId]);
+    assert.deepEqual(saved.shareMessages, [retainedMessage]);
+  });
 });

@@ -42,6 +42,7 @@ aktualizovaný detail.
 - `name` (1 až 200 znaků) a `description` (1 až 2000 znaků) musí po oříznutí obsahovat text, pokud jsou součástí požadavku.
 - Časy se posílají ve formátu ISO 8601 s časovou zónou. Konec musí být po začátku. Při změně data lze poslat obě časové hranice společně.
 - Pole ID nahrazují dosavadní výběr. Prázdné pole výběr vymaže. Kategorie a štítky musí patřit do původního záznamníku aktivity a sdílení lze nastavit do skupin, ve kterých je uživatel zakladatelem nebo členem.
+- Odebráním skupiny ze sdílení se odstraní i její uložené zprávy.
 
 Při neplatné hodnotě API vrací `400` s tělem `{"error":"Špatně vyplněné pole."}`
 a hodnoty z požadavku se neuloží.
