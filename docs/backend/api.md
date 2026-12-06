@@ -47,6 +47,10 @@ aktualizovaný detail.
 Při neplatné hodnotě API vrací `400` s tělem `{"error":"Špatně vyplněné pole."}`
 a hodnoty z požadavku se neuloží.
 
+Stejné cesty přijímají `DELETE` pro trvalé odstranění vlastní aktivity (včetně
+jejího zobrazení ve všech skupinách, ve kterých byla sdílena). Odpověď je `204`.
+Pro cizí aktivitu nebo ID mimo vybraný záznamník vrací API `404`.
+
 ### Sdílení aktivity se skupinou
 
 `POST /api/users/activities/:activityId/share` nasdílí aktivitu se skupinami.

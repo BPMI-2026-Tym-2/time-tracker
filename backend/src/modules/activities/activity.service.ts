@@ -95,6 +95,17 @@ async function updateActivity(
   return activityMapper.toActivityDetailResponse(updated);
 }
 
+async function deleteActivity(
+  activityId: string,
+  userId: string,
+  organizationId?: string,
+): Promise<void> {
+  const deleted = await activityRepository.deleteOwnedActivity(activityId, userId, organizationId);
+  if (!deleted) {
+    throw new AppError('Aktivita nebyla nalezena.', 404);
+  }
+}
+
 async function shareActivity(
   activityId: string,
   userId: string,
@@ -147,5 +158,6 @@ export const activityService = {
   createActivity,
   getActivityDetail,
   updateActivity,
+  deleteActivity,
   shareActivity,
 };

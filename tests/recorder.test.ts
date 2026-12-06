@@ -68,6 +68,13 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     });
   }
 
+  function deleteActivity(path: string, cookie = memberCookie) {
+    return fetch(baseURL + path, {
+      method: 'DELETE',
+      headers: cookie ? { Cookie: cookie } : undefined,
+    });
+  }
+
   before(async () => {
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -461,5 +468,54 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     const saved = await prisma.activity.findUniqueOrThrow({ where: { id: activity.id } });
     assert.deepEqual(saved.sharedOrganizationIds, [emptyOrganizationId]);
     assert.deepEqual(saved.shareMessages, [retainedMessage]);
+  });
+
+  test('odstraní vlastní aktivitu z osobního záznamníku i ze všech sdílených skupin', async () => {
+    const shared = await prisma.activity.create({
+      data: {
+        userId: userIds[0],
+        name: 'Ke smazání',
+        startedAt: '2026-11-20T09:00:00Z',
+        endedAt: '2026-11-20T10:00:00Z',
+        sharedOrganizationIds: [organizationId, emptyOrganizationId],
+        shareMessages: [{ organizationId, message: 'Sdíleno' }],
+      },
+    });
+    const detailPath = `${personalPath}/${shared.id}`;
+    const groupDetailPath = `${groupPath}/${shared.id}`;
+
+    assert.equal((await deleteActivity(detailPath, '')).status, 401);
+    assert.equal((await deleteActivity(detailPath, ownerCookie)).status, 404);
+    assert.equal((await deleteActivity(groupDetailPath, ownerCookie)).status, 404);
+    assert.equal((await deleteActivity(groupDetailPath, outsiderCookie)).status, 403);
+    assert.ok(await prisma.activity.findUnique({ where: { id: shared.id } }));
+
+    const deleted = await deleteActivity(detailPath);
+    assert.equal(deleted.status, 204);
+    assert.equal(await prisma.activity.findUnique({ where: { id: shared.id } }), null);
+    assert.ok((await readRecorder(personalPath)).items.every(({ id }) => id !== shared.id));
+    assert.ok((await readRecorder(groupPath)).items.every(({ id }) => id !== shared.id));
+    assert.ok(
+      (await readRecorder(`/api/organizations/${emptyOrganizationId}/activities`)).items.every(
+        ({ id }) => id !== shared.id,
+      ),
+    );
+    assert.equal((await deleteActivity(detailPath)).status, 404);
+  });
+
+  test('odstraní vlastní skupinovou aktivitu jen přes záznamník dané skupiny', async () => {
+    const groupActivity = await prisma.activity.create({
+      data: {
+        userId: userIds[0],
+        organizationId,
+        name: 'Skupinová ke smazání',
+        startedAt: '2026-11-20T11:00:00Z',
+        endedAt: '2026-11-20T12:00:00Z',
+      },
+    });
+
+    assert.equal((await deleteActivity(`${personalPath}/${groupActivity.id}`)).status, 404);
+    assert.equal((await deleteActivity(`${groupPath}/${groupActivity.id}`)).status, 204);
+    assert.equal(await prisma.activity.findUnique({ where: { id: groupActivity.id } }), null);
   });
 });
