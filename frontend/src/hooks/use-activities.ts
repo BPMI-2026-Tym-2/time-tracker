@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CreateActivityRequest } from '@time-tracker/shared';
-import { createActivity, listActivities } from '@/lib/api/activities';
+import { createActivity, deleteActivity, listActivities } from '@/lib/api/activities';
 
 function recorderKey(userId: string | undefined, organizationId?: string) {
   return ['activities', userId, organizationId] as const;
@@ -31,5 +31,14 @@ export function useCreateActivity(userId: string, organizationId?: string) {
     mutationFn: (input: CreateActivityRequest) => createActivity(input, organizationId),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: recorderKey(userId, organizationId) }),
+  });
+}
+
+export function useDeleteActivity(organizationId?: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (activityId: string) => deleteActivity(activityId, organizationId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['activities'] }),
   });
 }
