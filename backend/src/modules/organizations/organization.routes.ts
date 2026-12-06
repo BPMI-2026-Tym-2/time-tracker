@@ -64,6 +64,11 @@ organizationRouter.patch(
   requireOrganizationRole('owner', 'member'),
   asyncHandler(activityController.updateDetail),
 );
+organizationRouter.delete(
+  '/:organizationId/activities/:activityId',
+  requireOrganizationRole('owner', 'member'),
+  asyncHandler(activityController.deleteDetail),
+);
 
 organizationRouter.get(
   '/:organizationId/settings',

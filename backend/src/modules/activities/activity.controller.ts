@@ -84,6 +84,12 @@ async function updateDetail(request: Request, response: Response): Promise<void>
   sendData(response, activitySchema.detailResponse.parse(result));
 }
 
+async function deleteDetail(request: Request, response: Response): Promise<void> {
+  const { activityId, userId, organizationId } = detailAccess(request);
+  await activityService.deleteActivity(activityId, userId, organizationId);
+  response.status(204).end();
+}
+
 async function share(request: Request, response: Response): Promise<void> {
   if (!request.user) {
     throw new AppError('Platnost přihlášení vypršela. Přihlaste se prosím znovu', 401);
@@ -102,5 +108,6 @@ export const activityController = {
   createOrganization,
   getDetail,
   updateDetail,
+  deleteDetail,
   share,
 };

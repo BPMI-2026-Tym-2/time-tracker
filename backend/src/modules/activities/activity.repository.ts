@@ -152,6 +152,20 @@ async function updateOwnedActivity(
   }
 }
 
+async function deleteOwnedActivity(activityId: string, userId: string, organizationId?: string) {
+  try {
+    await prisma.activity.delete({
+      where: ownedActivityFilter(activityId, userId, organizationId),
+    });
+    return true;
+  } catch (error) {
+    if (isPrismaError(error) && error.code === 'P2025') {
+      return false;
+    }
+    throw error;
+  }
+}
+
 function findActivityById(id: string) {
   return prisma.activity.findUnique({ where: { id } });
 }
@@ -208,6 +222,7 @@ export const activityRepository = {
   countAssignableTags,
   countShareableOrganizations,
   updateOwnedActivity,
+  deleteOwnedActivity,
   findActivityById,
   findMemberOrganizationIds,
   shareActivity,
