@@ -56,7 +56,7 @@ const selectionIds = z.array(filterId).transform((ids) => [...new Set(ids)]);
 const updateRequest = z
   .strictObject({
     name: name.optional(),
-    description: description.min(1).optional(),
+    description: description.optional(),
     startedAt: dateTime.optional(),
     endedAt: dateTime.optional(),
     categoryIds: selectionIds.optional(),

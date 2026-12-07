@@ -122,7 +122,7 @@ export function AddActivityDialog({
       <DialogContent
         showCloseButton={false}
         initialFocus={nameInput}
-        className="max-h-[calc(100dvh-2rem)] gap-6 overflow-y-auto rounded-[20px] p-6 sm:max-w-[480px]"
+        className="max-h-[calc(100dvh-2rem)] gap-6 overflow-y-auto rounded-[20px] p-6 sm:max-w-120"
       >
         <DialogHeader className="gap-1 pr-10">
           <DialogTitle className="text-lg leading-tight">Přidat aktivitu</DialogTitle>

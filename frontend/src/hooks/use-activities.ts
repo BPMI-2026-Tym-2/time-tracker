@@ -1,11 +1,22 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateActivityRequest } from '@time-tracker/shared';
-import { createActivity, deleteActivity, listActivities } from '@/lib/api/activities';
+import type { CreateActivityRequest, UpdateActivityRequest } from '@time-tracker/shared';
+import {
+  createActivity,
+  deleteActivity,
+  getActivityDetail,
+  listActivities,
+  shareActivity,
+  updateActivity,
+} from '@/lib/api/activities';
 
 function recorderKey(userId: string | undefined, organizationId?: string) {
   return ['activities', userId, organizationId] as const;
+}
+
+function activityDetailKey(activityId: string, organizationId?: string) {
+  return ['activity-detail', organizationId, activityId] as const;
 }
 
 export function useActivities(
@@ -24,6 +35,19 @@ export function useActivities(
   });
 }
 
+export function useActivityDetail(
+  activityId: string,
+  userId: string | undefined,
+  organizationId?: string,
+) {
+  return useQuery({
+    queryKey: activityDetailKey(activityId, organizationId),
+    queryFn: ({ signal }) => getActivityDetail(activityId, signal, organizationId),
+    enabled: Boolean(activityId && userId),
+    retry: false,
+  });
+}
+
 export function useCreateActivity(userId: string, organizationId?: string) {
   const queryClient = useQueryClient();
 
@@ -34,11 +58,50 @@ export function useCreateActivity(userId: string, organizationId?: string) {
   });
 }
 
+export function useUpdateActivity(userId: string, organizationId?: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ activityId, input }: { activityId: string; input: UpdateActivityRequest }) =>
+      updateActivity(activityId, input, organizationId),
+    onSuccess: async (activity) => {
+      queryClient.setQueryData(activityDetailKey(activity.id, organizationId), activity);
+      await queryClient.invalidateQueries({ queryKey: ['activities'] });
+    },
+  });
+}
+
+export function useShareActivity(organizationId?: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      activityId,
+      organizationIds,
+    }: {
+      activityId: string;
+      organizationIds: string[];
+    }) => shareActivity(activityId, { organizationIds }),
+    onSuccess: async (_activity, { activityId }) => {
+      await queryClient.invalidateQueries({
+        queryKey: activityDetailKey(activityId, organizationId),
+      });
+      await queryClient.invalidateQueries({ queryKey: ['activities'] });
+    },
+  });
+}
+
 export function useDeleteActivity(organizationId?: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (activityId: string) => deleteActivity(activityId, organizationId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['activities'] }),
+    onSuccess: async (_result, activityId) => {
+      queryClient.removeQueries({
+        queryKey: activityDetailKey(activityId, organizationId),
+        exact: true,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['activities'] });
+    },
   });
 }
