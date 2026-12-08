@@ -369,7 +369,6 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     const invalidPatches = [
       {},
       { name: '   ', description: 'Změna se neuloží' },
-      { description: '' },
       { startedAt: '', endedAt: saveTo },
       { startedAt: saved.endedAt.toISOString() },
       { endedAt: saveFrom },
@@ -399,6 +398,11 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     );
     const afterInvalid = await fetch(baseURL + detailPath, { headers });
     assert.deepEqual(activitySchema.detailResponse.parse(await afterInvalid.json()), saved);
+
+    const clearedDescription = await patchActivity(detailPath, { description: '' });
+    assert.equal(clearedDescription.status, 200);
+    saved = activitySchema.detailResponse.parse(await clearedDescription.json());
+    assert.equal(saved.description, '');
 
     const cleared = await patchActivity(sharedPath, {
       categoryIds: [],

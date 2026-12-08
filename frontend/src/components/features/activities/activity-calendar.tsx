@@ -5,6 +5,7 @@ import { addDays, format, isSameDay } from 'date-fns';
 import { cs } from 'date-fns/locale';
 import type { ActivityResponse } from '@time-tracker/shared';
 import { cn } from '@/lib/utils';
+import type { ActivityCalendarItem } from '@/lib/api/activity-occurrences';
 
 import {
   calendarMinute,
@@ -98,7 +99,8 @@ type Drag = {
 
 type ActivityCalendarProps = {
   weekStart: Date;
-  activities: ActivityResponse[];
+  activities: ActivityCalendarItem[];
+  onActivitySelect?: (activity: ActivityCalendarItem, trigger: HTMLButtonElement) => void;
   expanded?: boolean;
   quickCreate?: { userId: string; organizationId?: string };
 };
@@ -106,6 +108,7 @@ type ActivityCalendarProps = {
 export function ActivityCalendar({
   weekStart,
   activities,
+  onActivitySelect,
   expanded = false,
   quickCreate,
 }: ActivityCalendarProps) {
@@ -219,7 +222,7 @@ export function ActivityCalendar({
       <div
         className={cn(
           'grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] bg-white text-[#211e18]',
-          expanded ? 'min-w-[57rem]' : 'min-w-[44rem]',
+          expanded ? 'min-w-228' : 'min-w-176',
         )}
       >
         <div className="sticky top-0 left-0 z-30 border-r border-[#aaa39a] bg-white" />
@@ -283,8 +286,7 @@ export function ActivityCalendar({
               return (
                 <li
                   key={activity.id}
-                  title={`${activity.name} · ${timing}`}
-                  className="absolute flex flex-col justify-between overflow-hidden rounded-xl border border-[#82796a] px-1.5"
+                  className="absolute overflow-hidden rounded-xl border border-[#82796a]"
                   style={{
                     top: (start / 60) * hourHeight,
                     height,
@@ -293,17 +295,28 @@ export function ActivityCalendar({
                     backgroundColor: activityColor(activity),
                   }}
                 >
-                  <p className="truncate text-sm leading-[14px] font-medium">{activity.name}</p>
-                  <p className="truncate text-right text-xs leading-[14px] tabular-nums">
-                    {timing}
-                  </p>
+                  <button
+                    type="button"
+                    title={`${activity.name} · ${timing}`}
+                    aria-label={`${activity.name}, ${timing}, ${format(activity.startedAt, 'd. M. yyyy')}`}
+                    disabled={!onActivitySelect}
+                    onClick={(event) => onActivitySelect?.(activity, event.currentTarget)}
+                    className="focus-visible:ring-ring absolute inset-0 flex flex-col justify-between overflow-hidden px-1.5 text-left focus-visible:z-10 focus-visible:ring-2"
+                  >
+                    <span className="truncate text-sm leading-3.5 font-medium">
+                      {activity.name}
+                    </span>
+                    <span className="truncate text-right text-xs leading-3.5 tabular-nums">
+                      {timing}
+                    </span>
+                  </button>
                 </li>
               );
             })}
             {selection?.day.getTime() === day.getTime() && (
               <li
                 ref={highlight}
-                className="pointer-events-none absolute inset-x-[3px] z-10 flex items-center justify-center rounded-xl border border-[#82796a] bg-[#ecdec8] text-xs leading-[14px] whitespace-nowrap tabular-nums select-none"
+                className="pointer-events-none absolute inset-x-0.75 z-10 flex items-center justify-center rounded-xl border border-[#82796a] bg-[#ecdec8] text-xs leading-3.5 whitespace-nowrap tabular-nums select-none"
                 style={{
                   top: (selection.start / minutesPerDay) * calendarHeight,
                   height: ((selection.end - selection.start) / minutesPerDay) * calendarHeight,

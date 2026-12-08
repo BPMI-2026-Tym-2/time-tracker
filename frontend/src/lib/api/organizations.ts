@@ -69,6 +69,18 @@ export async function fetchOrganizations(
   return organizationSchema.listOrganizationsResponse.parse(json.data ?? json);
 }
 
+export async function fetchAllOrganizations() {
+  const firstPage = await fetchOrganizations({ page: 1, pageSize: 100 });
+  if (firstPage.pageInfo.totalPages <= 1) return firstPage.items;
+
+  const remainingPages = await Promise.all(
+    Array.from({ length: firstPage.pageInfo.totalPages - 1 }, (_, index) =>
+      fetchOrganizations({ page: index + 2, pageSize: 100 }),
+    ),
+  );
+  return [firstPage, ...remainingPages].flatMap(({ items }) => items);
+}
+
 export async function fetchOrganizationSettings(
   organizationId: string,
 ): Promise<OrganizationSettingsResponse> {

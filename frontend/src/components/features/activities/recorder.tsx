@@ -12,8 +12,10 @@ import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui/spinner';
 import { useActivities } from '@/hooks/use-activities';
 import { authClient } from '@/lib/auth-client';
+import type { ActivityCalendarItem } from '@/lib/api/activity-occurrences';
 import { ActivityCalendar } from './activity-calendar';
 import { AddActivityDialog } from './add-activity-dialog';
+import { ActivityDetailDialog } from './activity-detail-dialog';
 
 const toolbarButton =
   'h-10 rounded-xl border-[#82796a] bg-[#ecdec8] px-4 text-[#211e18] hover:bg-[#e1d0b2]';
@@ -27,12 +29,25 @@ const startedAtFormat = new Intl.DateTimeFormat('cs-CZ', {
 });
 const durationFormat = new Intl.NumberFormat('cs-CZ', { style: 'unit', unit: 'minute' });
 
-function ActivityList({ activities }: { activities: ActivityResponse[] }) {
+function ActivityList({
+  activities,
+  onActivitySelect,
+}: {
+  activities: ActivityCalendarItem[];
+  onActivitySelect: (activity: ActivityResponse, trigger: HTMLButtonElement) => void;
+}) {
   return (
     <ul className="divide-border divide-y px-5">
       {activities.map((activity) => (
         <li key={activity.id} className="flex items-center justify-between gap-4 py-4">
-          <div className="min-w-0">
+          <button
+            type="button"
+            className="focus-visible:ring-ring min-w-0 rounded-lg text-left focus-visible:ring-2 focus-visible:outline-none"
+            onClick={(event) =>
+              onActivitySelect(activity.seriesActivity ?? activity, event.currentTarget)
+            }
+            aria-label={`Zobrazit detail aktivity ${activity.name}, ${startedAtFormat.format(activity.startedAt)}`}
+          >
             <p className="text-foreground font-medium wrap-break-word">{activity.name}</p>
             <time
               dateTime={activity.startedAt.toISOString()}
@@ -40,7 +55,7 @@ function ActivityList({ activities }: { activities: ActivityResponse[] }) {
             >
               {startedAtFormat.format(activity.startedAt)}
             </time>
-          </div>
+          </button>
           <span className="bg-muted text-foreground shrink-0 rounded-full px-3 py-1 text-sm tabular-nums">
             {durationFormat.format(
               Math.round((activity.endedAt.getTime() - activity.startedAt.getTime()) / 60_000),
@@ -58,10 +73,15 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
   const userId = session?.user.id;
   const [view, setView] = useState<'calendar' | 'list'>('calendar');
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date(), weekOptions));
+  const recorderHeading = useRef<HTMLHeadingElement>(null);
   const [draft, setDraft] = useState<{
     date: Date;
     trigger: HTMLButtonElement;
     endedAt?: Date;
+  }>();
+  const [selectedActivity, setSelectedActivity] = useState<{
+    activity: ActivityResponse;
+    trigger: HTMLButtonElement;
   }>();
   const [filter, setFilter] = useState('');
   const [timerStart, setTimerStart] = useState<Date>();
@@ -92,9 +112,27 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
     });
   }
 
+  function closeActivityDetail() {
+    const trigger = selectedActivity?.trigger;
+    setSelectedActivity(undefined);
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) {
+        trigger.focus();
+      } else {
+        recorderHeading.current?.focus();
+      }
+    });
+  }
+
   return (
     <section aria-label={title} className="bg-card min-w-0">
-      <h2 className="text-foreground mb-2 text-lg font-semibold">{title}</h2>
+      <h2
+        ref={recorderHeading}
+        tabIndex={-1}
+        className="text-foreground mb-2 text-lg font-semibold focus-visible:outline-none"
+      >
+        {title}
+      </h2>
       <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
         <Button
           ref={addButton}
@@ -260,11 +298,17 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
               key={JSON.stringify([userId, organizationId, weekStart.getTime(), Boolean(draft)])}
               weekStart={weekStart}
               activities={activities}
+              onActivitySelect={(activity, trigger) =>
+                setSelectedActivity({ activity: activity.seriesActivity ?? activity, trigger })
+              }
               expanded
               quickCreate={userId && !draft ? { userId, organizationId } : undefined}
             />
           ) : (
-            <ActivityList activities={activities} />
+            <ActivityList
+              activities={activities}
+              onActivitySelect={(activity, trigger) => setSelectedActivity({ activity, trigger })}
+            />
           )}
         </>
       )}
@@ -279,6 +323,14 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
             setWeekStart(startOfWeek(activity.startedAt, weekOptions));
             closeDialog();
           }}
+        />
+      ) : null}
+      {selectedActivity && userId ? (
+        <ActivityDetailDialog
+          activity={selectedActivity.activity}
+          userId={userId}
+          organizationId={organizationId}
+          onClose={closeActivityDetail}
         />
       ) : null}
     </section>

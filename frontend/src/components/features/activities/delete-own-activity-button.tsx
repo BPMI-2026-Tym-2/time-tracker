@@ -83,7 +83,7 @@ export function DeleteOwnActivityDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="font-figtree gap-0 overflow-hidden rounded-[10px] border border-[#ECDFCA] bg-white p-0 text-[#1C3123] shadow-xl sm:max-w-[460px]"
+        className="font-figtree gap-0 overflow-hidden rounded-[10px] border border-[#ECDFCA] bg-white p-0 text-[#1C3123] shadow-xl sm:max-w-115"
       >
         <DialogHeader className="flex-row items-center justify-between border-b border-[#ECDFCA] bg-[#F9F7F1] px-6 py-4">
           <DialogTitle className="font-figtree text-xl leading-snug font-bold text-[#1C3123]">

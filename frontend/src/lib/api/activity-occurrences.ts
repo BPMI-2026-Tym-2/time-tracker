@@ -1,10 +1,19 @@
 import { addDays, addMonths, differenceInCalendarDays, differenceInCalendarMonths } from 'date-fns';
 import type { ActivityResponse } from '@time-tracker/shared';
 
-function occurrences(activity: ActivityResponse, from: Date, to: Date): ActivityResponse[] {
+export type ActivityCalendarItem = ActivityResponse & {
+  seriesActivityId?: string;
+  seriesActivity?: ActivityResponse;
+};
+
+function occurrences(activity: ActivityResponse, from: Date, to: Date): ActivityCalendarItem[] {
   const { startedAt, endedAt, recurrence } = activity;
   const overlaps = endedAt > from && startedAt < to;
-  if (!recurrence || recurrence === 'none') return overlaps ? [activity] : [];
+  if (!recurrence || recurrence === 'none') {
+    return overlaps
+      ? [{ ...activity, seriesActivityId: activity.id, seriesActivity: activity }]
+      : [];
+  }
 
   const duration = endedAt.getTime() - startedAt.getTime();
   const earliestStart = new Date(from.getTime() - duration);
@@ -15,7 +24,7 @@ function occurrences(activity: ActivityResponse, from: Date, to: Date): Activity
     ? Math.floor(differenceInCalendarDays(earliestStart, startedAt) / dayStep)
     : Math.floor(differenceInCalendarMonths(earliestStart, startedAt) / monthStep);
 
-  const result: ActivityResponse[] = [];
+  const result: ActivityCalendarItem[] = [];
   for (let index = Math.max(0, firstIndex); ; index += 1) {
     const start = byDay
       ? addDays(startedAt, index * dayStep)
@@ -24,11 +33,15 @@ function occurrences(activity: ActivityResponse, from: Date, to: Date): Activity
 
     const end = new Date(start.getTime() + duration);
     if (end > from) {
-      result.push(
+      const occurrence =
         index === 0
           ? activity
-          : { ...activity, id: `${activity.id}:${index}`, startedAt: start, endedAt: end },
-      );
+          : { ...activity, id: `${activity.id}:${index}`, startedAt: start, endedAt: end };
+      result.push({
+        ...occurrence,
+        seriesActivityId: activity.id,
+        seriesActivity: activity,
+      });
     }
   }
   return result;
