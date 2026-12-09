@@ -67,3 +67,10 @@ export function insertTag(
     ? db.personalTag.create({ data: { ...data, ...scope } })
     : db.tag.create({ data: { ...data, ...scope } });
 }
+
+export function updateTagById(scope: TagScope, id: string, input: TagInput) {
+  const data = { ...input, description: input.description || null };
+  return 'userId' in scope
+    ? prisma.personalTag.update({ where: { id }, data })
+    : prisma.tag.update({ where: { id }, data });
+}

@@ -75,7 +75,7 @@ export async function insertCategory(userId: string, input: CreateCategoryReques
         const normalized = normalizeTagName(name);
         const tag =
           byName.get(normalized) ??
-          (await insertTag(scope, tagId(scope, normalized), { name, color: 'blue' }, tx));
+          (await insertTag(scope, tagId(scope, normalized, existing), { name, color: 'blue' }, tx));
         byName.set(normalized, tag);
         if (ids.includes(tag.id)) continue;
         ids.push(tag.id);

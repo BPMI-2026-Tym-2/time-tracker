@@ -1,20 +1,29 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { tagSchema, type TagInput } from '@time-tracker/shared';
 import { isPrismaError } from '../../db/prisma-errors.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { toTagResponse } from './tag.mapper.js';
-import { findMemberGroupTags, findTags, insertTag, type TagScope } from './tag.repository.js';
+import {
+  findMemberGroupTags,
+  findTags,
+  insertTag,
+  updateTagById,
+  type TagScope,
+} from './tag.repository.js';
 
 const duplicateMessage = 'Štítek s tímto názvem již existuje';
+const notFoundMessage = 'Štítek nebyl nalezen.';
 
 export function normalizeTagName(name: string) {
   return name.trim().normalize('NFC').toLocaleLowerCase('cs-CZ').normalize('NFC');
 }
 
-export function tagId(scope: TagScope, normalizedName: string) {
-  return createHash('sha256')
+// The ID is derived from the name; a renamed tag keeps the ID of its original name.
+export function tagId(scope: TagScope, normalizedName: string, existing: { id: string }[]) {
+  const id = createHash('sha256')
     .update(JSON.stringify([scope, normalizedName]))
     .digest('hex');
+  return existing.some((tag) => tag.id === id) ? randomUUID() : id;
 }
 
 export async function listTags(scope: TagScope) {
@@ -30,14 +39,12 @@ export async function listMemberGroupTags(userId: string) {
 
 export async function createTag(scope: TagScope, input: TagInput) {
   const name = normalizeTagName(input.name);
-  const id = tagId(scope, name);
-  if ('organizationId' in scope) {
-    // Older group tags may have UUIDs instead of a key derived from their name.
-    const existing = await findTags(scope);
-    if (existing.some((tag) => normalizeTagName(tag.name) === name)) {
-      throw new AppError(duplicateMessage, 409);
-    }
+  // Older group tags and renamed tags have IDs not derived from their current name.
+  const existing = await findTags(scope);
+  if (existing.some((tag) => normalizeTagName(tag.name) === name)) {
+    throw new AppError(duplicateMessage, 409);
   }
+  const id = tagId(scope, name, existing);
   try {
     return toTagResponse(await insertTag(scope, id, input));
   } catch (error) {
@@ -46,4 +53,14 @@ export async function createTag(scope: TagScope, input: TagInput) {
     }
     throw error;
   }
+}
+
+export async function updateTag(scope: TagScope, id: string, input: TagInput) {
+  const tags = await findTags(scope);
+  if (!tags.some((tag) => tag.id === id)) throw new AppError(notFoundMessage, 404);
+  const name = normalizeTagName(input.name);
+  if (tags.some((tag) => tag.id !== id && normalizeTagName(tag.name) === name)) {
+    throw new AppError(duplicateMessage, 409);
+  }
+  return toTagResponse(await updateTagById(scope, id, input));
 }

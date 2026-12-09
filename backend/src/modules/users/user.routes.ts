@@ -10,6 +10,7 @@ const tags = tagController('personal');
 userRouter.get('/tags', asyncHandler(tags.list));
 userRouter.get('/group-tags', asyncHandler(listGroupTags));
 userRouter.post('/tags', asyncHandler(tags.create));
+userRouter.put('/tags/:tagId', asyncHandler(tags.update));
 
 userRouter.get('/profile', asyncHandler(userController.getProfile));
 userRouter.put('/profile', asyncHandler(userController.updateProfile));
