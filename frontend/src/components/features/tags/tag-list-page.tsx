@@ -7,16 +7,7 @@ import { Settings } from 'lucide-react';
 import { type CreateTagRequest, type TagResponse } from '@time-tracker/shared';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { listCategories } from '@/lib/api/categories';
-import { fetchAllOrganizations } from '@/lib/api/organizations';
-import {
-  createTag,
-  listGroupTags,
-  listTags,
-  resolveGroupTagOrganizationId,
-  updateTag,
-  type UpdateTagInput,
-} from '@/lib/api/tags';
+import { createTag, listGroupTags, listTags } from '@/lib/api/tags';
 import { authClient } from '@/lib/auth-client';
 import { cn } from '@/lib/utils';
 import { CreateTagDialog } from './create-tag-dialog';
@@ -65,34 +56,14 @@ function TagList({
     queryFn: ({ signal }) => listGroupTags(signal),
   });
 
-  const categories = useQuery({
-    queryKey: ['categories', userId],
-    queryFn: ({ signal }) => listCategories(signal),
-    enabled: isEditing || Boolean(editingTag),
-  });
-
-  const organizations = useQuery({
-    queryKey: ['organizations', 'all', userId],
-    queryFn: () => fetchAllOrganizations(),
-    enabled: isEditing || Boolean(editingTag),
-  });
-
   const items: EditableTag[] = [
-    ...(tags.data?.items.map((tag) => ({ ...tag, organizationName: null })) ?? []),
+    ...(tags.data?.items.map((tag) => ({ ...tag, organizationId: null, organizationName: null })) ??
+      []),
     ...(groupTags.data?.items ?? []),
   ].sort((a, b) => a.name.localeCompare(b.name, 'cs'));
 
   const createMutation = useMutation({
     mutationFn: (input: CreateTagRequest) => createTag('', input),
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: async ({ tag, input }: { tag: EditableTag; input: UpdateTagInput }) => {
-      const organizationId = tag.organizationName
-        ? await resolveGroupTagOrganizationId(tag.id, tag.organizationName, organizations.data)
-        : '';
-      return updateTag(organizationId, tag.id, input);
-    },
   });
 
   async function save(input: CreateTagRequest) {
@@ -109,50 +80,6 @@ function TagList({
     });
     void queryClient.invalidateQueries({ queryKey });
   }
-
-  async function saveUpdatedTag(tag: EditableTag, input: UpdateTagInput) {
-    const updated = await updateMutation.mutateAsync({ tag, input });
-
-    if (tag.organizationName === null) {
-      await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData<{ items: TagResponse[] }>(queryKey, (current) => ({
-        items: [...(current?.items ?? []).filter(({ id }) => id !== updated.id), updated].sort(
-          (a, b) => a.name.localeCompare(b.name, 'cs'),
-        ),
-      }));
-    } else {
-      const organizationName = tag.organizationName;
-      await queryClient.cancelQueries({ queryKey: groupQueryKey });
-      queryClient.setQueryData<{ items: (TagResponse & { organizationName: string })[] }>(
-        groupQueryKey,
-        (current) => ({
-          items: [
-            ...(current?.items ?? []).filter(
-              (item) => !(item.id === updated.id && item.organizationName === organizationName),
-            ),
-            { ...updated, organizationName },
-          ].sort((a, b) => a.name.localeCompare(b.name, 'cs')),
-        }),
-      );
-      void queryClient.invalidateQueries({ queryKey: ['organization'] });
-      void queryClient.invalidateQueries({ queryKey: ['organizations'] });
-    }
-
-    void queryClient.invalidateQueries({ queryKey: ['tags'] });
-    void queryClient.invalidateQueries({ queryKey: ['group-tags'] });
-    void queryClient.invalidateQueries({ queryKey: ['categories'] });
-    void queryClient.invalidateQueries({ queryKey: ['activities'] });
-  }
-
-  const assignedCategories = editingTag
-    ? (categories.data?.items ?? []).filter(
-        (category) =>
-          (editingTag.organizationName === null
-            ? category.organizationId === null
-            : category.organizationName === editingTag.organizationName) &&
-          category.tags.some((categoryTag) => categoryTag.id === editingTag.id),
-      )
-    : [];
 
   const isListUnavailable =
     tags.isPending || groupTags.isPending || tags.isError || groupTags.isError;
@@ -209,7 +136,7 @@ function TagList({
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((tag) => (
             <li
-              key={JSON.stringify([tag.organizationName, tag.id])}
+              key={JSON.stringify([tag.organizationId, tag.id])}
               className="border-border bg-card flex min-w-0 items-start gap-3 rounded-[10px] border p-4"
             >
               <span
@@ -243,14 +170,15 @@ function TagList({
         </ul>
       )}
 
-      <EditTagDialog
-        tag={editingTag}
-        assignedCategories={assignedCategories}
-        categoriesLoading={categories.isPending}
-        onClose={() => setEditingTag(null)}
-        onSave={saveUpdatedTag}
-        onDelete={onDeleteTag}
-      />
+      {editingTag ? (
+        <EditTagDialog
+          key={JSON.stringify([editingTag.organizationId, editingTag.id])}
+          tag={editingTag}
+          userId={userId}
+          onClose={() => setEditingTag(null)}
+          onDelete={onDeleteTag}
+        />
+      ) : null}
     </main>
   );
 }
