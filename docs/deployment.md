@@ -31,6 +31,8 @@ npm run start --workspace backend
 ```
 
 Před spuštěním musí proběhnout `npm run build` a musí být dostupná databáze.
+Při nasazení unikátních názvů štítků na existující databázi nejdřív proveďte
+[migraci štítků](backend/database.md#migrace-unikátních-názvů-štítků).
 
 ## Poznámky
 

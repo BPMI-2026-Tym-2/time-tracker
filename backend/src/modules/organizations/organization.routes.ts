@@ -18,6 +18,11 @@ organizationRouter.post(
   requireOrganizationRole('owner', 'member'),
   asyncHandler(tags.create),
 );
+organizationRouter.put(
+  '/:organizationId/tags/:tagId',
+  requireOrganizationRole('owner', 'member'),
+  asyncHandler(tags.update),
+);
 
 organizationRouter.get('/', asyncHandler(organizationController.listOrganizations));
 organizationRouter.post('/', asyncHandler(organizationController.createOrganization));

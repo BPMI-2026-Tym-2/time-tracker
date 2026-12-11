@@ -68,6 +68,16 @@ obsahuje aktivitu ve stejném formátu jako položka seznamu.
   nesdílí a `details.alreadySharedOrganizationIds` obsahuje tyto skupiny. Pro
   „Pokračovat“ klient pošle požadavek znovu jen se zbývajícími skupinami.
 
+## Štítky
+
+- `GET /api/users/group-tags` vrací štítky dostupné v přehledu uživatele. Každá položka obsahuje `organizationId` a `organizationName`.
+- `PUT /api/users/tags/:tagId` upraví osobní štítek přihlášeného uživatele.
+- `PUT /api/organizations/:organizationId/tags/:tagId` upraví štítek ve skupině, ve které je přihlášený uživatel zakladatelem nebo členem.
+
+Požadavek na úpravu obsahuje povinná pole `name` a `color` a nepovinné pole
+`description`. Vynechaný nebo prázdný popis se smaže. Odpověď `200` vrací
+aktualizovaný štítek se stejným `id`. Název obsazený v daném rozsahu vrátí `409`.
+
 ## Tasks
 
 ### `POST /tasks`

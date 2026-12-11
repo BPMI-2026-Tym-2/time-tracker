@@ -1,5 +1,8 @@
 import type { CreateCategoryRequest } from '@time-tracker/shared';
+import { isPrismaError } from '../../db/prisma-errors.js';
 import { prisma } from '../../db/prisma.js';
+import { AppError } from '../../shared/errors/app-error.js';
+import { duplicateTagNameMessage } from '../tags/tag-name.js';
 import { toCategoryResponse } from './category.mapper.js';
 import { findScopedTagsByIds } from '../tags/tag.repository.js';
 import { findCategories, insertCategory } from './category.repository.js';
@@ -29,6 +32,24 @@ export async function listCategories(userId: string) {
 }
 
 export async function createCategory(userId: string, input: CreateCategoryRequest) {
-  const { category, tags } = await insertCategory(userId, input);
-  return toCategoryResponse(category, tags);
+  const tagNames = input.useTags === false ? [] : (input.tagNames ?? []);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const { category, tags } = await insertCategory(userId, input);
+      return toCategoryResponse(category, tags);
+    } catch (error) {
+      // Restart the transaction so it can reuse the tag committed by another request.
+      if (
+        !tagNames.length ||
+        !isPrismaError(error) ||
+        (error.code !== 'P2002' && error.code !== 'P2034')
+      ) {
+        throw error;
+      }
+      if (attempt === 3) {
+        if (error.code === 'P2002') throw new AppError(duplicateTagNameMessage, 409);
+        throw error;
+      }
+    }
+  }
 }

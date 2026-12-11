@@ -7,6 +7,7 @@ import { categorySchema, tagSchema } from '@time-tracker/shared';
 import { app } from '../backend/src/app.js';
 import { env } from '../backend/src/config/env.js';
 import { prisma } from '../backend/src/db/prisma.js';
+import { ensureTagNameIndexes } from '../backend/src/db/tag-name-indexes.js';
 
 describe('Vytvoření a načtení štítků (MongoDB)', () => {
   const server = app.listen(0, '127.0.0.1');
@@ -19,9 +20,9 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
   let member: string;
   let outsider: string;
 
-  function request(path: string, cookie?: string, body?: object) {
+  function request(path: string, cookie?: string, body?: object, method = body ? 'POST' : 'GET') {
     return fetch(base + path, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: {
         ...(cookie && { Cookie: cookie }),
         ...(body && { 'Content-Type': 'application/json', Origin: env.corsOrigin }),
@@ -46,6 +47,7 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
 
   before(async () => {
     await once(server, 'listening');
+    await ensureTagNameIndexes();
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     member = await signup();
     outsider = await signup();
@@ -91,7 +93,7 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
       name: groupName,
       description: 'Test skupinových položek',
       categories: [categoryName],
-      tags: [tagName],
+      tags: [tagName, tagName.toLocaleUpperCase('cs-CZ')],
     });
     assert.equal(response.status, 201);
     const { id } = await response.json();
@@ -115,6 +117,23 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
       .items.find(({ name }) => name === tagName);
     assert.equal(tag?.color, 'gray');
     assert.equal(tag?.organizationName, groupName);
+    assert.equal(tag?.organizationId, id);
+    assert.ok(tag);
+    assert.deepEqual(detail.tags, [tagName]);
+
+    const renamed = 'Přejmenovaný týmový štítek';
+    const updated = await request(
+      '/api/organizations/' + id + '/tags/' + tag.id,
+      member,
+      { name: renamed, color: 'green' },
+      'PUT',
+    );
+    assert.equal(updated.status, 200);
+    const refreshed = await request('/api/organizations/' + id, member);
+    assert.equal(refreshed.status, 200);
+    const refreshedDetail = await refreshed.json();
+    assert.deepEqual(refreshedDetail.tags, [renamed]);
+    assert.deepEqual(refreshedDetail.tagColors, [{ name: renamed, color: 'green' }]);
 
     const outsiderTags = await request('/api/users/group-tags', outsider);
     assert.deepEqual(tagSchema.groupListResponse.parse(await outsiderTags.json()).items, []);
@@ -176,7 +195,9 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
   });
 
   test('starší skupinový štítek zůstává čitelný a brání vytvoření duplicity', async () => {
-    const legacy = await prisma.tag.create({ data: { organizationId: groupId, name: 'Starší' } });
+    const legacy = await prisma.tag.create({
+      data: { organizationId: groupId, name: 'Starší', normalizedName: 'starší' },
+    });
     const list = tagSchema.listResponse.parse(await (await request(groupPath, member)).json());
     assert.ok(list.items.some(({ id, color }) => id === legacy.id && color === 'blue'));
     assert.equal((await request(groupPath, member, { name: 'STARŠÍ' })).status, 409);
