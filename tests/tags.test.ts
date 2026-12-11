@@ -7,6 +7,7 @@ import { categorySchema, tagSchema } from '@time-tracker/shared';
 import { app } from '../backend/src/app.js';
 import { env } from '../backend/src/config/env.js';
 import { prisma } from '../backend/src/db/prisma.js';
+import { ensureTagNameIndexes } from '../backend/src/db/tag-name-indexes.js';
 
 describe('Vytvoření a načtení štítků (MongoDB)', () => {
   const server = app.listen(0, '127.0.0.1');
@@ -46,6 +47,7 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
 
   before(async () => {
     await once(server, 'listening');
+    await ensureTagNameIndexes();
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     member = await signup();
     outsider = await signup();
@@ -91,7 +93,7 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
       name: groupName,
       description: 'Test skupinových položek',
       categories: [categoryName],
-      tags: [tagName],
+      tags: [tagName, tagName.toLocaleUpperCase('cs-CZ')],
     });
     assert.equal(response.status, 201);
     const { id } = await response.json();
@@ -115,6 +117,7 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
       .items.find(({ name }) => name === tagName);
     assert.equal(tag?.color, 'gray');
     assert.equal(tag?.organizationName, groupName);
+    assert.equal(tag?.organizationId, id);
 
     const outsiderTags = await request('/api/users/group-tags', outsider);
     assert.deepEqual(tagSchema.groupListResponse.parse(await outsiderTags.json()).items, []);
@@ -176,7 +179,9 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
   });
 
   test('starší skupinový štítek zůstává čitelný a brání vytvoření duplicity', async () => {
-    const legacy = await prisma.tag.create({ data: { organizationId: groupId, name: 'Starší' } });
+    const legacy = await prisma.tag.create({
+      data: { organizationId: groupId, name: 'Starší', normalizedName: 'starší' },
+    });
     const list = tagSchema.listResponse.parse(await (await request(groupPath, member)).json());
     assert.ok(list.items.some(({ id, color }) => id === legacy.id && color === 'blue'));
     assert.equal((await request(groupPath, member, { name: 'STARŠÍ' })).status, 409);

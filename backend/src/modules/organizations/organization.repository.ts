@@ -161,7 +161,18 @@ async function findOrganizationDetailById(organizationId: string, userId: string
   };
 }
 
+function insertOrganizationTags(
+  organizationId: string,
+  tags: Prisma.TagCreateWithoutOrganizationInput[],
+) {
+  return prisma.organization.update({
+    where: { id: organizationId },
+    data: { tagModels: { create: tags } },
+  });
+}
+
 const organizationRepository = {
+  insertOrganizationTags,
   findOrganizationById,
   findOrganizationDetailById,
   findOrganizationOwner,

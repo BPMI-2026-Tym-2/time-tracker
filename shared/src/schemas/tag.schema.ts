@@ -26,7 +26,9 @@ const tagResponse = z.object({
 const listResponse = z.object({ items: z.array(tagResponse) });
 
 const groupListResponse = z.object({
-  items: z.array(tagResponse.extend({ organizationName: z.string() })),
+  items: z.array(
+    tagResponse.extend({ organizationId: z.string().min(1), organizationName: z.string() }),
+  ),
 });
 
 export const tagSchema = {
@@ -41,3 +43,4 @@ export type CreateTagRequest = z.input<typeof createRequest>;
 export type UpdateTagRequest = z.input<typeof updateRequest>;
 export type TagInput = z.output<typeof createRequest>;
 export type TagResponse = z.infer<typeof tagResponse>;
+export type GroupTagResponse = z.infer<typeof groupListResponse>['items'][number];

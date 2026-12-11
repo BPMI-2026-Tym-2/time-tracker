@@ -3,14 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
-import { tagSchema } from '@time-tracker/shared';
+import { categorySchema, tagSchema } from '@time-tracker/shared';
 import { app } from '../backend/src/app.js';
 import { env } from '../backend/src/config/env.js';
 import { prisma } from '../backend/src/db/prisma.js';
+import { ensureTagNameIndexes } from '../backend/src/db/tag-name-indexes.js';
 
 describe('Úprava štítku (MongoDB)', () => {
   const server = app.listen(0, '127.0.0.1');
   const groupId = randomUUID();
+  const otherGroupId = randomUUID();
+  const groups = { organizationId: { in: [groupId, otherGroupId] } };
   const personalPath = '/api/users/tags';
   const groupPath = `/api/organizations/${groupId}/tags`;
   const users: string[] = [];
@@ -51,14 +54,25 @@ describe('Úprava štítku (MongoDB)', () => {
 
   before(async () => {
     await once(server, 'listening');
+    await ensureTagNameIndexes();
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     member = await signup();
     outsider = await signup();
-    await prisma.organization.create({
-      data: { id: groupId, name: 'Turistika', slug: groupId, createdAt: new Date() },
+    await prisma.organization.createMany({
+      data: [groupId, otherGroupId].map((id) => ({
+        id,
+        name: 'Turistika',
+        slug: id,
+        createdAt: new Date(),
+      })),
     });
-    await prisma.member.create({
-      data: { id: randomUUID(), userId: users[0], organizationId: groupId, createdAt: new Date() },
+    await prisma.member.createMany({
+      data: [groupId, otherGroupId].map((organizationId) => ({
+        id: randomUUID(),
+        userId: users[0],
+        organizationId,
+        createdAt: new Date(),
+      })),
     });
   });
 
@@ -67,10 +81,11 @@ describe('Úprava štítku (MongoDB)', () => {
     try {
       const owner = { userId: { in: users } };
       await prisma.activity.deleteMany({ where: owner });
-      await prisma.tag.deleteMany({ where: { organizationId: groupId } });
+      await prisma.category.deleteMany({ where: owner });
+      await prisma.tag.deleteMany({ where: groups });
       await prisma.personalTag.deleteMany({ where: owner });
-      await prisma.member.deleteMany({ where: { organizationId: groupId } });
-      await prisma.organization.deleteMany({ where: { id: groupId } });
+      await prisma.member.deleteMany({ where: groups });
+      await prisma.organization.deleteMany({ where: { id: { in: [groupId, otherGroupId] } } });
       await prisma.session.deleteMany({ where: owner });
       await prisma.account.deleteMany({ where: owner });
       await prisma.user.deleteMany({ where: { id: { in: users } } });
@@ -95,6 +110,14 @@ describe('Úprava štítku (MongoDB)', () => {
       },
     });
 
+    const category = await request('POST', '/api/categories', member, {
+      name: 'Sport',
+      color: 'blue',
+      icon: 'folder',
+      tagIds: [tag.id],
+    });
+    assert.equal(category.status, 201);
+
     const response = await request('PUT', `${personalPath}/${tag.id}`, member, {
       name: '  Běhání ',
       color: 'red',
@@ -107,6 +130,10 @@ describe('Úprava štítku (MongoDB)', () => {
     assert.deepEqual(tagSchema.listResponse.parse(await list.json()).items, [updated]);
     const saved = await prisma.activity.findUniqueOrThrow({ where: { id: activity.id } });
     assert.deepEqual(saved.tagIds, [tag.id]);
+    const categories = await request('GET', '/api/categories', member);
+    assert.deepEqual(categorySchema.listResponse.parse(await categories.json()).items[0].tags, [
+      updated,
+    ]);
   });
 
   test('člen upraví skupinový štítek, který zůstane ve své skupině', async () => {
@@ -121,6 +148,17 @@ describe('Úprava štítku (MongoDB)', () => {
     assert.equal(saved.organizationId, groupId);
     assert.equal(saved.name, 'Les');
     assert.equal(saved.description, 'Výlety do lesa');
+    const groupTags = await request('GET', '/api/users/group-tags', member);
+    assert.deepEqual(tagSchema.groupListResponse.parse(await groupTags.json()).items, [
+      {
+        id: tag.id,
+        name: 'Les',
+        description: 'Výlety do lesa',
+        color: 'green',
+        organizationId: groupId,
+        organizationName: 'Turistika',
+      },
+    ]);
   });
 
   test('odmítne název, který již má jiný štítek ve stejném rozsahu', async () => {
@@ -193,5 +231,98 @@ describe('Úprava štítku (MongoDB)', () => {
     }
     const saved = await prisma.personalTag.findUniqueOrThrow({ where: { id: personal.id } });
     assert.equal(saved.name, 'Soukromý');
+  });
+
+  test('souběžné vytvoření a přejmenování dovolí jen jeden normalizovaný název v každém rozsahu', async () => {
+    for (const path of [personalPath, groupPath]) {
+      const current = await create(path, member, { name: 'Před souběhem' });
+      const responses = await Promise.all([
+        request('POST', path, member, { name: '  Čerstvý název ' }),
+        request('PUT', path + '/' + current.id, member, {
+          name: 'C\u030cERSTVÝ NÁZEV',
+          color: 'blue',
+        }),
+      ]);
+      const conflict = responses.find(({ status }) => status === 409);
+      const success = responses.find(({ status }) => status === 200 || status === 201);
+      assert.ok(success);
+      assert.ok(conflict);
+      assert.equal((await conflict.json()).error, 'Štítek s tímto názvem již existuje');
+
+      const list = await request('GET', path, member);
+      const { items } = tagSchema.listResponse.parse(await list.json());
+      assert.equal(
+        items.filter(
+          ({ name }) => name.normalize('NFC').toLocaleLowerCase('cs-CZ') === 'čerstvý název',
+        ).length,
+        1,
+      );
+    }
+  });
+
+  test('při souběžném přejmenování dvou štítků na stejný název uspěje jediný požadavek', async () => {
+    const tags = await Promise.all(
+      ['První štítek', 'Druhý štítek'].map((name) => create(groupPath, member, { name })),
+    );
+    const responses = await Promise.all(
+      tags.map(({ id }) =>
+        request('PUT', groupPath + '/' + id, member, { name: 'Cílový štítek', color: 'blue' }),
+      ),
+    );
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
+    const stored = await prisma.tag.findMany({
+      where: { organizationId: groupId, id: { in: tags.map(({ id }) => id) } },
+    });
+    assert.equal(stored.length, 2);
+    assert.equal(stored.filter((tag) => tag.normalizedName === 'cílový štítek').length, 1);
+  });
+
+  test('stejné názvy zůstanou oddělené mezi uživateli a skupinami se stejným názvem', async () => {
+    const name = 'Izolovaný štítek';
+    const own = await create(personalPath, member, { name });
+    const outside = await create(personalPath, outsider, { name });
+    const otherGroupPath = '/api/organizations/' + otherGroupId + '/tags';
+    const inGroup = await create(groupPath, member, { name });
+    const inOtherGroup = await create(otherGroupPath, member, { name });
+    assert.equal(new Set([own.id, outside.id, inGroup.id, inOtherGroup.id]).size, 4);
+
+    const body = { name: 'Jiné jméno', color: 'blue' };
+    const crossed = await request('PUT', otherGroupPath + '/' + inGroup.id, member, body);
+    assert.equal(crossed.status, 404);
+    const groupTags = await request('GET', '/api/users/group-tags', member);
+    const { items } = tagSchema.groupListResponse.parse(await groupTags.json());
+    const sameNameTags = items.filter((tag) => tag.name === name);
+    assert.deepEqual(
+      new Set(sameNameTags.map(({ organizationId }) => organizationId)),
+      new Set([groupId, otherGroupId]),
+    );
+    assert.ok(sameNameTags.every(({ organizationName }) => organizationName === 'Turistika'));
+  });
+
+  test('souběžné vytvoření kategorií využije jeden štítek a zachová obě přiřazení', async () => {
+    const responses = await Promise.all(
+      ['Turistika', 'Běh'].map((name, index) =>
+        request('POST', '/api/categories', member, {
+          name,
+          color: 'blue',
+          icon: 'folder',
+          useTags: true,
+          tagNames: [index === 0 ? ' Společný štítek ' : 'SPOLEČNÝ ŠTÍTEK'],
+        }),
+      ),
+    );
+    assert.deepEqual(
+      responses.map(({ status }) => status),
+      [201, 201],
+    );
+    const [first, second] = await Promise.all(
+      responses.map(async (response) =>
+        categorySchema.categoryResponse.parse(await response.json()),
+      ),
+    );
+    assert.equal(first.tags.length, 1);
+    assert.deepEqual(second.tags, first.tags);
+    const duplicate = await request('POST', personalPath, member, { name: 'Společný štítek' });
+    assert.equal(duplicate.status, 409);
   });
 });

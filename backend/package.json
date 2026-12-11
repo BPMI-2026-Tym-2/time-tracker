@@ -6,6 +6,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
+    "db:tag-names": "node --env-file-if-exists=.env dist/scripts/backfill-tag-names.js",
     "typecheck": "tsc --noEmit",
     "prisma:generate": "node --require=./scripts/node-fs-compat.cjs ../node_modules/prisma/build/index.js generate"
   },

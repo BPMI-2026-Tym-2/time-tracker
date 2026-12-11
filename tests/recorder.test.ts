@@ -322,10 +322,18 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       prisma.activity.create({ data: { userId, name: 'Původní název', startedAt, endedAt } }),
       prisma.category.create({ data: { userId, name: 'Osobní kategorie' } }),
       prisma.personalTag.create({
-        data: { id: randomUUID(), userId, name: 'Osobní štítek', color: 'blue' },
+        data: {
+          id: randomUUID(),
+          userId,
+          name: 'Osobní štítek',
+          normalizedName: 'osobní štítek',
+          color: 'blue',
+        },
       }),
       prisma.category.create({ data: { organizationId, name: 'Skupinová kategorie' } }),
-      prisma.tag.create({ data: { organizationId, name: 'Skupinový štítek' } }),
+      prisma.tag.create({
+        data: { organizationId, name: 'Skupinový štítek', normalizedName: 'skupinový štítek' },
+      }),
     ]);
     const detailPath = `${personalPath}/${activity.id}`;
     const sharedPath = `${groupPath}/${activity.id}`;

@@ -51,3 +51,37 @@ API response není přímo Prisma model. Převod zajišťuje
 
 Při smazání skupiny nebo uživatele se příslušná členství smažou automaticky
 (`onDelete: Cascade`).
+
+## Migrace unikátních názvů štítků
+
+Nové verze backendu používají unikátní indexy nad dvojicemi
+`personalTag(userId, normalizedName)` a `tag(organizationId, normalizedName)`.
+ID dokumentů se nemění. Vazby aktivit a kategorií dál používají původní ID.
+Nová prázdná databáze získá indexy při startu backendu.
+
+Pro existující databázi nejdřív vytvořte zálohu a po dobu migrace zastavte
+všechny procesy, které do databáze zapisují štítky nebo jejich vazby. Použijte
+sestavený backend nové verze a ověřte, kam směřuje `DATABASE_URL` (případně
+`backend/.env`). Nejprve spusťte kontrolu bez zápisu:
+
+```sh
+npm run db:tag-names --workspace backend
+```
+
+Pokud kontrola nahlásí duplicity, vypíše kolekci, rozsah, normalizovaný název
+a ID kolidujících dokumentů. Po dohodě s vlastníkem dat upravte názvy tak,
+aby byly v daném rozsahu jedinečné, a kontrolu zopakujte. Ponechte původní ID,
+aby se zachovaly existující vazby. Skript žádné záznamy nemaže ani neslučuje.
+
+Po úspěšném auditu, stále bez běžících zapisujících procesů, spusťte:
+
+```sh
+npm run db:tag-names --workspace backend -- --apply
+```
+
+Příkaz znovu provede audit obou kolekcí, doplní pouze `normalizedName`
+a vytvoří unikátní indexy. Po přerušení jej lze spustit znovu. Backend
+spusťte až po úspěšném dokončení. V produkčním kontejneru lze se stejnou
+konfigurací spustit `node backend/dist/scripts/backfill-tag-names.js`
+s volitelným přepínačem `--apply`. Účet databáze použitý pro migraci a
+start backendu musí smět vytvářet indexy v obou kolekcích.

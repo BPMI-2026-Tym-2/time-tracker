@@ -127,14 +127,16 @@ model Category {
 
 // Osobní štítek
 model PersonalTag {
-  id          String   @id @map("_id")
-  name        String
-  description String?
-  color       String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId      String
-  createdAt   DateTime @default(now())
+  id             String   @id @default(uuid()) @map("_id")
+  name           String
+  normalizedName String
+  description    String?
+  color          String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  createdAt      DateTime @default(now())
 
+  @@unique([userId, normalizedName], map: "personalTag_userId_normalizedName_key")
   @@index([userId])
   @@map("personalTag")
 }
@@ -145,10 +147,12 @@ model Tag {
   color          String?
   id             String       @id @default(uuid()) @map("_id")
   name           String
+  normalizedName String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   organizationId String
   createdAt      DateTime     @default(now())
 
+  @@unique([organizationId, normalizedName], map: "tag_organizationId_normalizedName_key")
   @@index([organizationId])
   @@map("tag")
 }
