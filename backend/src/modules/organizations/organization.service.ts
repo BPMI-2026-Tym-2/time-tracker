@@ -366,23 +366,22 @@ async function getOrganization(
     throw new AppError('Nemáte dostatečná oprávnění v této organizaci!', 403);
   }
 
-  const colors = readMetadataColors(
-    detail.organization.metadata,
-    'tagColors',
-    organizationTagColorsSchema,
-  );
-  const tagColors =
-    colors ??
-    (detail.owner
-      ? await getPersonalTagColors(detail.owner.id, detail.organization.tags ?? [])
-      : []);
+  const [groupTags, groupCategories] = await Promise.all([
+    findTags({ organizationId }),
+    findGroupCategoryColors(organizationId),
+  ]);
   const response = organizationMapper.toOrganizationDetailResponse(detail);
+  const tagColors = groupTags.length
+    ? organizationTagColorsSchema.parse(
+        groupTags.map(({ name, color }) => ({ name, color: color ?? 'blue' })),
+      )
+    : (readMetadataColors(detail.organization.metadata, 'tagColors', organizationTagColorsSchema) ??
+      (detail.owner ? await getPersonalTagColors(detail.owner.id, response.tags) : []));
   const savedCategoryColors = readMetadataColors(
     detail.organization.metadata,
     'categoryColors',
     organizationCategoryColorsSchema,
   );
-  const groupCategories = await findGroupCategoryColors(organizationId);
   const categoryColors = organizationCategoryColorsSchema.parse(
     Array.from(
       new Map([
@@ -395,6 +394,7 @@ async function getOrganization(
   return {
     ...response,
     categories: [...new Set([...response.categories, ...groupCategories.map(({ name }) => name)])],
+    tags: groupTags.length ? groupTags.map(({ name }) => name) : response.tags,
     ...(tagColors.length ? { tagColors } : {}),
     ...(categoryColors.length ? { categoryColors } : {}),
   };

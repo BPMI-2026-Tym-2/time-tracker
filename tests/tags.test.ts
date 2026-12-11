@@ -20,9 +20,9 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
   let member: string;
   let outsider: string;
 
-  function request(path: string, cookie?: string, body?: object) {
+  function request(path: string, cookie?: string, body?: object, method = body ? 'POST' : 'GET') {
     return fetch(base + path, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: {
         ...(cookie && { Cookie: cookie }),
         ...(body && { 'Content-Type': 'application/json', Origin: env.corsOrigin }),
@@ -118,6 +118,22 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
     assert.equal(tag?.color, 'gray');
     assert.equal(tag?.organizationName, groupName);
     assert.equal(tag?.organizationId, id);
+    assert.ok(tag);
+    assert.deepEqual(detail.tags, [tagName]);
+
+    const renamed = 'Přejmenovaný týmový štítek';
+    const updated = await request(
+      '/api/organizations/' + id + '/tags/' + tag.id,
+      member,
+      { name: renamed, color: 'green' },
+      'PUT',
+    );
+    assert.equal(updated.status, 200);
+    const refreshed = await request('/api/organizations/' + id, member);
+    assert.equal(refreshed.status, 200);
+    const refreshedDetail = await refreshed.json();
+    assert.deepEqual(refreshedDetail.tags, [renamed]);
+    assert.deepEqual(refreshedDetail.tagColors, [{ name: renamed, color: 'green' }]);
 
     const outsiderTags = await request('/api/users/group-tags', outsider);
     assert.deepEqual(tagSchema.groupListResponse.parse(await outsiderTags.json()).items, []);
