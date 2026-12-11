@@ -12,6 +12,10 @@ const createRequest = z.strictObject({
   color: tagColorSchema.default('blue'),
 });
 
+const updateRequest = createRequest.extend({ color: tagColorSchema });
+
+const detailParams = z.object({ tagId: z.string().min(1) });
+
 const tagResponse = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -22,10 +26,21 @@ const tagResponse = z.object({
 const listResponse = z.object({ items: z.array(tagResponse) });
 
 const groupListResponse = z.object({
-  items: z.array(tagResponse.extend({ organizationName: z.string() })),
+  items: z.array(
+    tagResponse.extend({ organizationId: z.string().min(1), organizationName: z.string() }),
+  ),
 });
 
-export const tagSchema = { createRequest, tagResponse, listResponse, groupListResponse };
+export const tagSchema = {
+  createRequest,
+  updateRequest,
+  detailParams,
+  tagResponse,
+  listResponse,
+  groupListResponse,
+};
 export type CreateTagRequest = z.input<typeof createRequest>;
+export type UpdateTagRequest = z.input<typeof updateRequest>;
 export type TagInput = z.output<typeof createRequest>;
 export type TagResponse = z.infer<typeof tagResponse>;
+export type GroupTagResponse = z.infer<typeof groupListResponse>['items'][number];

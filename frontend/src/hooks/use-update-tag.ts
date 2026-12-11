@@ -10,13 +10,22 @@ export function useUpdateTag(tagId: string, organizationId: string | null) {
   return useMutation({
     mutationFn: (input: UpdateTagRequest) => updateTag(organizationId, tagId, input),
     onSuccess: async () => {
-      await Promise.all([
+      const refreshes = [
         queryClient.invalidateQueries({ queryKey: ['tags'] }),
         queryClient.invalidateQueries({ queryKey: ['group-tags'] }),
         queryClient.invalidateQueries({ queryKey: ['categories'] }),
         queryClient.invalidateQueries({ queryKey: ['activities'] }),
         queryClient.invalidateQueries({ queryKey: ['activity-detail'] }),
-      ]);
+      ];
+      if (organizationId !== null) {
+        refreshes.push(
+          queryClient.invalidateQueries({
+            queryKey: ['organizations', organizationId],
+            exact: true,
+          }),
+        );
+      }
+      await Promise.all(refreshes);
     },
   });
 }

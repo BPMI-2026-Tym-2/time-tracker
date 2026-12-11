@@ -3,7 +3,7 @@ import { prisma } from '../../db/prisma.js';
 import { AppError } from '../../shared/errors/app-error.js';
 
 import { findScopedTagsByIds, findTags, insertTag } from '../tags/tag.repository.js';
-import { normalizeTagName, tagId } from '../tags/tag.service.js';
+import { normalizeTagName } from '../tags/tag-name.js';
 
 const organization = { select: { name: true } } as const;
 
@@ -69,13 +69,13 @@ export async function insertCategory(userId: string, input: CreateCategoryReques
     if (names.length) {
       const existing = await findTags(scope, tx);
       const byName = new Map<string, Awaited<ReturnType<typeof insertTag>>>(
-        existing.map((tag) => [normalizeTagName(tag.name), tag]),
+        existing.map((tag) => [tag.normalizedName, tag]),
       );
       for (const name of names) {
         const normalized = normalizeTagName(name);
         const tag =
           byName.get(normalized) ??
-          (await insertTag(scope, tagId(scope, normalized), { name, color: 'blue' }, tx));
+          (await insertTag(scope, { name, normalizedName: normalized, color: 'blue' }, tx));
         byName.set(normalized, tag);
         if (ids.includes(tag.id)) continue;
         ids.push(tag.id);

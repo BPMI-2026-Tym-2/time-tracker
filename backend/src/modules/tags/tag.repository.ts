@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../db/prisma.js';
 import type { TagInput } from '@time-tracker/shared';
 
+type TagWriteInput = TagInput & { normalizedName: string };
+
 export type TagScope = { userId: string } | { organizationId: string };
 
 export async function findScopedTagsByIds(
@@ -42,7 +44,14 @@ export async function findMemberGroupTags(userId: string) {
   });
   const tags = await prisma.tag.findMany({
     where: { organizationId: { in: memberships.map(({ organizationId }) => organizationId) } },
-    include: { organization: { select: { name: true, metadata: true } } },
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      color: true,
+      organizationId: true,
+      organization: { select: { name: true, metadata: true } },
+    },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
   });
   const inheritedIdsByGroup = new Map<string, Set<string>>();
@@ -56,14 +65,25 @@ export async function findMemberGroupTags(userId: string) {
   });
 }
 
+export function findTagById(scope: TagScope, id: string) {
+  const args = { where: { id, ...scope }, select: { id: true } };
+  return 'userId' in scope ? prisma.personalTag.findUnique(args) : prisma.tag.findUnique(args);
+}
+
 export function insertTag(
   scope: TagScope,
-  id: string,
-  input: TagInput,
+  input: TagWriteInput,
   db: Prisma.TransactionClient = prisma,
 ) {
-  const data = { ...input, description: input.description || undefined, id };
+  const data = { ...input, description: input.description || undefined };
   return 'userId' in scope
     ? db.personalTag.create({ data: { ...data, ...scope } })
     : db.tag.create({ data: { ...data, ...scope } });
+}
+
+export function updateTagById(scope: TagScope, id: string, input: TagWriteInput) {
+  const data = { ...input, description: input.description || null };
+  return 'userId' in scope
+    ? prisma.personalTag.update({ where: { id, userId: scope.userId }, data })
+    : prisma.tag.update({ where: { id, organizationId: scope.organizationId }, data });
 }

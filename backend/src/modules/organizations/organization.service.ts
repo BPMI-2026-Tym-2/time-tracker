@@ -4,7 +4,6 @@ import { isAPIError } from 'better-auth/api';
 import type { Prisma } from '@prisma/client';
 import type { Request } from 'express';
 import { auth } from '../../config/auth.js';
-import { prisma } from '../../db/prisma.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import type {
   CreateOrganizationRequest,
@@ -28,6 +27,7 @@ import {
   findGroupCategoryColors,
   findPersonalCategoryColors,
 } from '../categories/category.repository.js';
+import { normalizeTagName } from '../tags/tag-name.js';
 import { findTags } from '../tags/tag.repository.js';
 import type { RequestingUser } from '../../shared/auth/types.js';
 import organizationMapper from './organization.mapper.js';
@@ -111,7 +111,13 @@ async function createOrganization(
     input.categories.length ? findPersonalCategoryColors(request.user.id, input.categories) : [],
   ]);
   const categoryNames = [...new Set(input.categories)];
-  const tagNames = [...new Set(input.tags)];
+  const tagNamesByNormalizedName = new Map<string, string>();
+  for (const name of input.tags) {
+    const normalizedName = normalizeTagName(name);
+    if (!tagNamesByNormalizedName.has(normalizedName))
+      tagNamesByNormalizedName.set(normalizedName, name);
+  }
+  const tagNames = [...tagNamesByNormalizedName.values()];
   const colorsByCategory = new Map(
     categoryRecords.reverse().map(({ name, color }) => [name, color ?? 'green']),
   );
@@ -122,7 +128,11 @@ async function createOrganization(
   const tagColors = organizationTagColorsSchema.parse(
     tagNames.map((name) => ({ name, color: colorsByTag.get(name) ?? 'gray' })),
   );
-  const groupTags = tagColors.map((tag) => ({ ...tag, id: randomUUID() }));
+  const groupTags = tagColors.map((tag) => ({
+    ...tag,
+    normalizedName: normalizeTagName(tag.name),
+    id: randomUUID(),
+  }));
   const inheritedTagIds = groupTags.filter(({ name }) => colorsByTag.has(name)).map(({ id }) => id);
   const organization = await auth.api.createOrganization({
     headers: fromNodeHeaders(request.headers),
@@ -142,12 +152,7 @@ async function createOrganization(
 
   try {
     if (tagColors.length) {
-      await prisma.organization.update({
-        where: { id: organization.id },
-        data: {
-          tagModels: { create: groupTags },
-        },
-      });
+      await organizationRepository.insertOrganizationTags(organization.id, groupTags);
     }
   } catch (error) {
     await deleteOrganization(request, organization.id);
@@ -361,23 +366,22 @@ async function getOrganization(
     throw new AppError('Nemáte dostatečná oprávnění v této organizaci!', 403);
   }
 
-  const colors = readMetadataColors(
-    detail.organization.metadata,
-    'tagColors',
-    organizationTagColorsSchema,
-  );
-  const tagColors =
-    colors ??
-    (detail.owner
-      ? await getPersonalTagColors(detail.owner.id, detail.organization.tags ?? [])
-      : []);
+  const [groupTags, groupCategories] = await Promise.all([
+    findTags({ organizationId }),
+    findGroupCategoryColors(organizationId),
+  ]);
   const response = organizationMapper.toOrganizationDetailResponse(detail);
+  const tagColors = groupTags.length
+    ? organizationTagColorsSchema.parse(
+        groupTags.map(({ name, color }) => ({ name, color: color ?? 'blue' })),
+      )
+    : (readMetadataColors(detail.organization.metadata, 'tagColors', organizationTagColorsSchema) ??
+      (detail.owner ? await getPersonalTagColors(detail.owner.id, response.tags) : []));
   const savedCategoryColors = readMetadataColors(
     detail.organization.metadata,
     'categoryColors',
     organizationCategoryColorsSchema,
   );
-  const groupCategories = await findGroupCategoryColors(organizationId);
   const categoryColors = organizationCategoryColorsSchema.parse(
     Array.from(
       new Map([
@@ -390,6 +394,7 @@ async function getOrganization(
   return {
     ...response,
     categories: [...new Set([...response.categories, ...groupCategories.map(({ name }) => name)])],
+    tags: groupTags.length ? groupTags.map(({ name }) => name) : response.tags,
     ...(tagColors.length ? { tagColors } : {}),
     ...(categoryColors.length ? { categoryColors } : {}),
   };
