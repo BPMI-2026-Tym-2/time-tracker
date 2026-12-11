@@ -1,5 +1,8 @@
-import { tagSchema, type CreateTagRequest } from '@time-tracker/shared';
+import { tagSchema, type CreateTagRequest, type UpdateTagRequest } from '@time-tracker/shared';
 import { publicEnv } from '@/lib/env';
+
+export const duplicateTagNameMessage = 'Štítek s tímto názvem již existuje.';
+export const updateTagErrorMessage = 'Chyba při ukládání změn štítku.';
 
 const apiUrl = publicEnv.apiUrl.replace(/\/+$/, '');
 
@@ -38,4 +41,35 @@ export async function createTag(organizationId: string, input: CreateTagRequest)
   } catch {
     throw new Error('Chyba při ukládání štítku');
   }
+}
+
+export async function updateTag(
+  organizationId: string | null,
+  tagId: string,
+  input: UpdateTagRequest,
+) {
+  const url = tagUrl(organizationId ?? '') + '/' + encodeURIComponent(tagId);
+  const response = await fetch(url, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  }).catch(() => {
+    throw new Error(updateTagErrorMessage);
+  });
+
+  if (response.status === 409) throw new Error(duplicateTagNameMessage);
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    const message = payload?.error;
+    throw new Error(
+      response.status < 500 && typeof message === 'string' && message.trim()
+        ? message
+        : updateTagErrorMessage,
+    );
+  }
+
+  const result = tagSchema.tagResponse.safeParse(await response.json().catch(() => null));
+  if (!result.success) throw new Error(updateTagErrorMessage);
+  return result.data;
 }
