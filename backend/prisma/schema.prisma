@@ -110,6 +110,7 @@ model Organization {
 model Category {
   id             String        @id @default(uuid()) @map("_id")
   name           String
+  description    String?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   organizationId String?
   user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)

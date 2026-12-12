@@ -1,18 +1,23 @@
-import type { CreateCategoryRequest } from '@time-tracker/shared';
+import type { Prisma } from '@prisma/client';
+import { duplicateCategoryName, type CreateCategoryRequest } from '@time-tracker/shared';
 import { prisma } from '../../db/prisma.js';
+import { isPrismaError } from '../../db/prisma-errors.js';
 import { AppError } from '../../shared/errors/app-error.js';
 
 import { findScopedTagsByIds, findTags, insertTag } from '../tags/tag.repository.js';
 import { normalizeTagName } from '../tags/tag-name.js';
 
 const organization = { select: { name: true } } as const;
+const personalScope: Prisma.CategoryWhereInput = {
+  OR: [{ organizationId: null }, { organizationId: { isSet: false } }],
+};
 
 export function findPersonalCategoryColors(userId: string, names: string[]) {
   return prisma.category.findMany({
     where: {
       userId,
       name: { in: names },
-      OR: [{ organizationId: null }, { organizationId: { isSet: false } }],
+      ...personalScope,
     },
     select: { name: true, color: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
@@ -35,13 +40,77 @@ export async function findCategories(userId: string) {
   return prisma.category.findMany({
     where: {
       OR: [
-        { userId, OR: [{ organizationId: null }, { organizationId: { isSet: false } }] },
+        { userId, ...personalScope },
         { organizationId: { in: memberships.map(({ organizationId }) => organizationId) } },
       ],
     },
     include: { organization },
     orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
   });
+}
+
+export function withCategoryTransaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>) {
+  return prisma.$transaction(work);
+}
+
+export async function findCategoryAccess(tx: Prisma.TransactionClient, userId: string, id: string) {
+  const category = await tx.category.findUnique({ where: { id } });
+  if (!category) return null;
+  if (category.organizationId === null) {
+    return category.userId === userId ? { category, membership: null } : null;
+  }
+  const membership = await tx.member.findFirst({
+    where: { userId, organizationId: category.organizationId, role: { in: ['owner', 'member'] } },
+    select: { role: true },
+  });
+  return membership ? { category, membership } : null;
+}
+
+export function updateCategoryById(
+  tx: Prisma.TransactionClient,
+  id: string,
+  data: Pick<
+    Prisma.CategoryUpdateInput,
+    'name' | 'description' | 'color' | 'icon' | 'tagIds' | 'useTags'
+  >,
+) {
+  return tx.category.update({ where: { id }, data, include: { organization } });
+}
+
+export async function removeShadowedCategoryName(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  name: string,
+) {
+  // Group detail merges legacy snapshots with live categories by name. Retire
+  // the shadowed entry when a live category leaves that name.
+  const group = await tx.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    select: { categories: true, metadata: true },
+  });
+  let metadata: string | undefined;
+  try {
+    const stored: { categoryColors?: unknown } | null = JSON.parse(group.metadata ?? '{}');
+    if (
+      Array.isArray(stored?.categoryColors) &&
+      stored.categoryColors.some((entry: { name?: unknown } | null) => entry?.name === name)
+    ) {
+      metadata = JSON.stringify({
+        ...stored,
+        categoryColors: stored.categoryColors.filter(
+          (entry: { name?: unknown } | null) => entry?.name !== name,
+        ),
+      });
+    }
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  if (metadata !== undefined || group.categories.includes(name)) {
+    await tx.organization.update({
+      where: { id: organizationId },
+      data: { categories: group.categories.filter((entry) => entry !== name), metadata },
+    });
+  }
 }
 
 export async function insertCategory(userId: string, input: CreateCategoryRequest) {
@@ -83,17 +152,24 @@ export async function insertCategory(userId: string, input: CreateCategoryReques
       }
     }
     if (ids.length > 100) throw new AppError('Můžete přidat nejvýše 100 štítků.', 400);
-    const category = await tx.category.create({
-      data: {
-        ...appearance,
-        ...(organizationId
-          ? { organization: { connect: { id: organizationId } } }
-          : { user: { connect: { id: userId } } }),
-        useTags: useTags ?? ids.length > 0,
-        tagIds: ids,
-      },
-      include: { organization },
-    });
-    return { category, tags };
+    try {
+      const category = await tx.category.create({
+        data: {
+          ...appearance,
+          ...(organizationId
+            ? { organization: { connect: { id: organizationId } } }
+            : { user: { connect: { id: userId } } }),
+          useTags: useTags ?? ids.length > 0,
+          tagIds: ids,
+        },
+        include: { organization },
+      });
+      return { category, tags };
+    } catch (error) {
+      if (organizationId && isPrismaError(error) && error.code === 'P2002') {
+        throw new AppError(duplicateCategoryName, 409);
+      }
+      throw error;
+    }
   });
 }

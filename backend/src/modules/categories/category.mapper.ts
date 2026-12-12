@@ -7,6 +7,7 @@ export function toCategoryResponse(
   category: {
     id: string;
     name: string;
+    description: string | null;
     organizationId: string | null;
     organization: { name: string } | null;
     color: string | null;
@@ -20,6 +21,7 @@ export function toCategoryResponse(
   return categorySchema.categoryResponse.parse({
     id: category.id,
     name: category.name,
+    description: category.description ?? null,
     organizationId: category.organizationId,
     organizationName: category.organization?.name ?? null,
     color: category.color ?? 'green',
