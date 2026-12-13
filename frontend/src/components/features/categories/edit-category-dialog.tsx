@@ -261,7 +261,7 @@ export function EditCategoryDialog({
                 </PopoverTrigger>
                 <PopoverContent
                   align="start"
-                  className="max-h-72 w-[var(--anchor-width)] overflow-y-auto p-2"
+                  className="max-h-72 w-(--anchor-width) overflow-y-auto p-2"
                 >
                   {tags.isPending ? (
                     <p role="status" className="text-muted-foreground px-2 py-3">
