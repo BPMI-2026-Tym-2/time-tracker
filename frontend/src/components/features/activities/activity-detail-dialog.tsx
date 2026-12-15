@@ -363,7 +363,8 @@ export function ActivityDetailDialog({
                 disabled={fieldsDisabled}
                 maxLength={200}
                 onChange={(event) => {
-                  setDraft((value) => ({ ...value, name: event.currentTarget.value }));
+                  const name = event.currentTarget.value;
+                  setDraft((value) => ({ ...value, name }));
                   setWarningMessage(undefined);
                   setErrorMessage(undefined);
                 }}
@@ -454,7 +455,8 @@ export function ActivityDetailDialog({
               disabled={fieldsDisabled}
               maxLength={2000}
               onChange={(event) => {
-                setDraft((value) => ({ ...value, description: event.currentTarget.value }));
+                const description = event.currentTarget.value;
+                setDraft((value) => ({ ...value, description }));
                 setWarningMessage(undefined);
                 setErrorMessage(undefined);
               }}
@@ -472,9 +474,10 @@ export function ActivityDetailDialog({
                   type="date"
                   value={draft.date}
                   disabled={fieldsDisabled}
-                  onChange={(event) =>
-                    setDraft((value) => ({ ...value, date: event.currentTarget.value }))
-                  }
+                  onChange={(event) => {
+                    const date = event.currentTarget.value;
+                    setDraft((value) => ({ ...value, date }));
+                  }}
                   onBlur={() => void saveDateAndTime()}
                   className="h-8 min-w-0 border-0 p-0 shadow-none focus-visible:ring-0"
                 />
@@ -489,9 +492,10 @@ export function ActivityDetailDialog({
                   type="time"
                   value={draft.startedAt}
                   disabled={fieldsDisabled}
-                  onChange={(event) =>
-                    setDraft((value) => ({ ...value, startedAt: event.currentTarget.value }))
-                  }
+                  onChange={(event) => {
+                    const startedAt = event.currentTarget.value;
+                    setDraft((value) => ({ ...value, startedAt }));
+                  }}
                   onBlur={() => void saveDateAndTime()}
                   className="h-8 min-w-0 border-0 p-0 shadow-none focus-visible:ring-0"
                 />
@@ -504,9 +508,10 @@ export function ActivityDetailDialog({
                   type="time"
                   value={draft.endedAt}
                   disabled={fieldsDisabled}
-                  onChange={(event) =>
-                    setDraft((value) => ({ ...value, endedAt: event.currentTarget.value }))
-                  }
+                  onChange={(event) => {
+                    const endedAt = event.currentTarget.value;
+                    setDraft((value) => ({ ...value, endedAt }));
+                  }}
                   onBlur={() => void saveDateAndTime()}
                   className="h-8 min-w-0 border-0 p-0 shadow-none focus-visible:ring-0"
                 />
