@@ -4,6 +4,8 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { toTagResponse } from './tag.mapper.js';
 import { duplicateTagNameMessage, normalizeTagName } from './tag-name.js';
 import {
+  countActivitiesByTagIds,
+  deletePersonalTagById,
   findMemberGroupTags,
   findTagById,
   findTags,
@@ -13,9 +15,25 @@ import {
 } from './tag.repository.js';
 
 const notFoundMessage = 'Štítek nebyl nalezen.';
+const deletedMessage = 'Štítek již neexistuje nebo byl odstraněn.';
 
 export async function listTags(scope: TagScope) {
-  return { items: (await findTags(scope)).map(toTagResponse) };
+  const tags = await findTags(scope);
+  if (!('userId' in scope)) return { items: tags.map(toTagResponse) };
+  const counts = await countActivitiesByTagIds(tags.map(({ id }) => id));
+  return tagSchema.personalListResponse.parse({
+    items: tags.map((tag) => ({ ...toTagResponse(tag), noteCount: counts.get(tag.id) ?? 0 })),
+  });
+}
+
+export async function deletePersonalTag(userId: string, id: string) {
+  if (!(await findTagById({ userId }, id))) throw new AppError(deletedMessage, 404);
+  try {
+    await deletePersonalTagById(userId, id);
+  } catch (error) {
+    if (isPrismaError(error) && error.code === 'P2025') throw new AppError(deletedMessage, 404);
+    throw error;
+  }
 }
 
 export async function listMemberGroupTags(userId: string) {
