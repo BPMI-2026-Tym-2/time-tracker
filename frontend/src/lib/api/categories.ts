@@ -4,6 +4,7 @@ import {
   emptyCategoryName,
   type CategoryResponse,
   type CreateCategoryRequest,
+  type UpdateCategoryRequest,
 } from '@time-tracker/shared';
 import { publicEnv } from '@/lib/env';
 import { fetchOrganizations } from './organizations';
@@ -11,40 +12,12 @@ import { fetchOrganizations } from './organizations';
 const categoryUrl = `${publicEnv.apiUrl.replace(/\/+$/, '')}/api/categories`;
 export const categoryUpdateError = 'Chyba při ukládání změn kategorie.';
 
-export type EditableCategoryResponse = CategoryResponse & { description?: string };
-export type UpdateCategoryRequest = Pick<CategoryResponse, 'name' | 'color' | 'icon'> & {
-  description: string;
-  useTags: boolean;
-  tagIds: string[];
-};
-
-function readCategoryItems(value: unknown): unknown[] {
-  if (typeof value !== 'object' || value === null || !('items' in value)) {
-    throw new Error('Seznam kategorií má neplatný formát.');
-  }
-  if (!Array.isArray(value.items)) throw new Error('Seznam kategorií má neplatný formát.');
-  return value.items;
-}
-
-function withDescription(category: CategoryResponse, source: unknown): EditableCategoryResponse {
-  if (typeof source !== 'object' || source === null || !('description' in source)) return category;
-  const description = source.description;
-  if (description == null) return category;
-  if (typeof description !== 'string') throw new Error('Popis kategorie má neplatný formát.');
-  return { ...category, description };
-}
-
-function parseCategoryResponse(value: unknown) {
-  return withDescription(categorySchema.categoryResponse.parse(value), value);
-}
+export type EditableCategoryResponse = CategoryResponse;
 
 export async function listCategories(signal: AbortSignal) {
   const response = await fetch(categoryUrl, { credentials: 'include', signal });
   if (!response.ok) throw new Error('Kategorie se nepodařilo načíst.');
-  const value: unknown = await response.json();
-  const result = categorySchema.listResponse.parse(value);
-  const items = readCategoryItems(value);
-  return { items: result.items.map((category, index) => withDescription(category, items[index])) };
+  return categorySchema.listResponse.parse(await response.json());
 }
 
 export async function createCategory(input: CreateCategoryRequest) {
@@ -87,7 +60,7 @@ export async function updateCategory(id: string, input: UpdateCategoryRequest) {
     }
   }
   if (!response.ok) throw new Error(categoryUpdateError);
-  return parseCategoryResponse(await response.json());
+  return categorySchema.categoryResponse.parse(await response.json());
 }
 
 export async function listOwnedCategoryGroups() {

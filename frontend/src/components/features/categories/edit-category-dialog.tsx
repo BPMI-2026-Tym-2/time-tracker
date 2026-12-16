@@ -118,7 +118,6 @@ export function EditCategoryDialog({
         color: input.data.color,
         icon: input.data.icon,
         description: description.trim(),
-        useTags: tagIds.length > 0,
         tagIds,
       });
       onSaved(updated);
