@@ -3,7 +3,13 @@ import { tagSchema, type TagInput } from '@time-tracker/shared';
 import type { z } from 'zod';
 import { AppError } from '../../shared/errors/app-error.js';
 import { sendData } from '../../shared/http/response.js';
-import { createTag, listMemberGroupTags, listTags, updateTag } from './tag.service.js';
+import {
+  createTag,
+  deletePersonalTag,
+  listMemberGroupTags,
+  listTags,
+  updateTag,
+} from './tag.service.js';
 
 function parseTagInput(schema: z.ZodType<TagInput>, body: Request['body']) {
   const input = schema.safeParse(body);
@@ -19,6 +25,13 @@ function parseTagInput(schema: z.ZodType<TagInput>, body: Request['body']) {
 export async function listGroupTags(request: Request, response: Response) {
   if (!request.user) throw new AppError('Přihlaste se prosím znovu.', 401);
   sendData(response, await listMemberGroupTags(request.user.id));
+}
+
+export async function removePersonalTag(request: Request, response: Response) {
+  if (!request.user) throw new AppError('Přihlaste se prosím znovu.', 401);
+  const { tagId } = tagSchema.detailParams.parse(request.params);
+  await deletePersonalTag(request.user.id, tagId);
+  response.status(204).end();
 }
 
 export function tagController(scope: 'personal' | 'organization') {
