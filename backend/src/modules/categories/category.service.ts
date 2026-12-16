@@ -1,11 +1,19 @@
-import type { CreateCategoryRequest } from '@time-tracker/shared';
+import { member, owner, type CreateCategoryRequest } from '@time-tracker/shared';
 import { isPrismaError } from '../../db/prisma-errors.js';
 import { prisma } from '../../db/prisma.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { duplicateTagNameMessage } from '../tags/tag-name.js';
 import { toCategoryResponse } from './category.mapper.js';
 import { findScopedTagsByIds } from '../tags/tag.repository.js';
-import { findCategories, insertCategory } from './category.repository.js';
+import {
+  deleteCategoryById,
+  findCategories,
+  findCategoryOwnership,
+  findMembershipRole,
+  insertCategory,
+} from './category.repository.js';
+
+const notFoundMessage = 'Kategorie nebyla nalezena.';
 
 export async function listCategories(userId: string) {
   const categories = await findCategories(userId);
@@ -29,6 +37,27 @@ export async function listCategories(userId: string) {
       toCategoryResponse(category, tagsByScope.get(category.organizationId) ?? []),
     ),
   };
+}
+
+export async function deleteCategory(userId: string, id: string) {
+  const category = await findCategoryOwnership(id);
+  if (!category) throw new AppError(notFoundMessage, 404);
+  if (category.organizationId) {
+    const membership = await findMembershipRole(userId, category.organizationId);
+    if (!membership) throw new AppError(notFoundMessage, 404);
+    const role = membership.role === 'owner' ? owner : member;
+    if (!role.authorize({ category: ['delete'] }).success)
+      throw new AppError('Nemáte oprávnění odstranit kategorii v této skupině.', 403);
+  } else if (category.userId !== userId) {
+    throw new AppError(notFoundMessage, 404);
+  }
+
+  try {
+    await deleteCategoryById(id);
+  } catch (error) {
+    if (isPrismaError(error) && error.code === 'P2025') throw new AppError(notFoundMessage, 404);
+    throw error;
+  }
 }
 
 export async function createCategory(userId: string, input: CreateCategoryRequest) {
