@@ -43,7 +43,15 @@ const categoryResponse = z.object({
 });
 
 const listResponse = z.object({ items: z.array(categoryResponse) });
+const detailParams = z.object({ categoryId: id });
 
-export const categorySchema = { color, icon, createRequest, categoryResponse, listResponse };
+export const categorySchema = {
+  color,
+  icon,
+  createRequest,
+  categoryResponse,
+  listResponse,
+  detailParams,
+};
 export type CreateCategoryRequest = z.infer<typeof createRequest>;
 export type CategoryResponse = z.infer<typeof categoryResponse>;
