@@ -85,3 +85,37 @@ spusťte až po úspěšném dokončení. V produkčním kontejneru lze se stejn
 konfigurací spustit `node backend/dist/scripts/backfill-tag-names.js`
 s volitelným přepínačem `--apply`. Účet databáze použitý pro migraci a
 start backendu musí smět vytvářet indexy v obou kolekcích.
+
+## Unikátní názvy kategorií ve skupině
+
+Backend při startu vytváří částečný unikátní index
+`category_organizationId_name_key` pro dvojici `organizationId` a `name`.
+Index zahrnuje jen dokumenty s řetězcovým `organizationId`. Osobní kategorie
+s chybějícím nebo nulovým `organizationId` do indexu nevstupují. API ukládá
+názvy bez okolních mezer. Index rozlišuje velikost písmen i diakritiku.
+
+Před nasazením zálohujte databázi, zastavte procesy zapisující kategorie
+a ve správné databázi spusťte v `mongosh` tento audit:
+
+```javascript
+db.category.aggregate(
+  [
+    { $match: { organizationId: { $type: 'string' } } },
+    {
+      $group: {
+        _id: { organizationId: '$organizationId', name: '$name' },
+        ids: { $push: '$_id' },
+        count: { $sum: 1 },
+      },
+    },
+    { $match: { count: { $gt: 1 } } },
+  ],
+  { collation: { locale: 'simple' } },
+);
+```
+
+Přejmenujte kolidující kategorie po dohodě s vlastníkem dat a zachovejte jejich
+ID kvůli existujícím vazbám. Po prázdném výsledku auditu spusťte backend
+s databázovým účtem, který smí vytvářet index v kolekci `category`. Pokud
+duplicity zůstanou, MongoDB odmítne vytvořit index a backend se nespustí.
+Volitelný popis kategorie nevyžaduje doplnění starších dokumentů.
