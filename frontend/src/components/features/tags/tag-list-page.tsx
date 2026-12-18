@@ -4,10 +4,15 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Settings } from 'lucide-react';
-import { type CreateTagRequest, type TagResponse } from '@time-tracker/shared';
+import { type CreateTagRequest } from '@time-tracker/shared';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { createTag, listGroupTags, listTags } from '@/lib/api/tags';
+import {
+  createTag,
+  listGroupTags,
+  listPersonalTags,
+  type PersonalTagResponse,
+} from '@/lib/api/tags';
 import { authClient } from '@/lib/auth-client';
 import { cn } from '@/lib/utils';
 import { CreateTagDialog } from './create-tag-dialog';
@@ -47,10 +52,13 @@ function TagList({
   const [isEditing, setIsEditing] = useState(false);
   const [editingTag, setEditingTag] = useState<EditableTag | null>(null);
 
-  const queryKey = ['tags', userId, ''] as const;
+  const personalQueryKey = ['tags', userId, '', 'personal'] as const;
   const groupQueryKey = ['group-tags', userId] as const;
 
-  const tags = useQuery({ queryKey, queryFn: ({ signal }) => listTags('', signal) });
+  const tags = useQuery({
+    queryKey: personalQueryKey,
+    queryFn: ({ signal }) => listPersonalTags(signal),
+  });
   const groupTags = useQuery({
     queryKey: groupQueryKey,
     queryFn: ({ signal }) => listGroupTags(signal),
@@ -69,16 +77,16 @@ function TagList({
   async function save(input: CreateTagRequest) {
     const result = await createMutation.mutateAsync(input);
     if (!result.tag) throw new Error('Štítek s tímto názvem již existuje');
-    const tag = result.tag;
-    await queryClient.cancelQueries({ queryKey });
-    queryClient.setQueryData<{ items: TagResponse[] }>(queryKey, (current) => {
+    const tag: PersonalTagResponse = { ...result.tag, noteCount: 0 };
+    await queryClient.cancelQueries({ queryKey: personalQueryKey });
+    queryClient.setQueryData<{ items: PersonalTagResponse[] }>(personalQueryKey, (current) => {
       return {
         items: [...(current?.items ?? []).filter(({ id }) => id !== tag.id), tag].sort((a, b) =>
           a.name.localeCompare(b.name, 'cs'),
         ),
       };
     });
-    void queryClient.invalidateQueries({ queryKey });
+    void queryClient.invalidateQueries({ queryKey: ['tags', userId] });
   }
 
   const isListUnavailable =
