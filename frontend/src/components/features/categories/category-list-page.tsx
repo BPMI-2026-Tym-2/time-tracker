@@ -141,17 +141,15 @@ export function CategoryListPage() {
             <AlertDialogMedia className="bg-destructive/10 text-destructive dark:bg-destructive/20">
               <Trash2 aria-hidden="true" />
             </AlertDialogMedia>
-            <AlertDialogTitle className="text-2xl font-bold">
-              Odstranit kategorii?
-            </AlertDialogTitle>
+            <AlertDialogTitle className="text-2xl font-bold">Odstranit kategorii?</AlertDialogTitle>
             {selectedCategory && (
               <>
                 <AlertDialogDescription className="text-base">
                   Opravdu chcete odstranit kategorii „{selectedCategory.name}“?
                 </AlertDialogDescription>
                 <AlertDialogDescription className="text-base">
-                  Aktivity přiřazené k této kategorii zůstanou zachovány, ale již nebudou mít
-                  žádnou kategorii.
+                  Aktivity přiřazené k této kategorii zůstanou zachovány, ale již nebudou mít žádnou
+                  kategorii.
                 </AlertDialogDescription>
               </>
             )}
@@ -172,7 +170,7 @@ export function CategoryListPage() {
             <AlertDialogAction
               disabled={deleteCategory.isPending}
               onClick={confirmDelete}
-              className="bg-destructive text-white hover:bg-destructive/90 sm:flex-1"
+              className="bg-destructive hover:bg-destructive/90 text-white sm:flex-1"
             >
               {deleteCategory.isPending ? 'Odstraňuji…' : 'Odstranit'}
             </AlertDialogAction>

@@ -53,7 +53,7 @@ export function CategoryCard({ name, color, icon, scope, tags, onDelete }: Categ
             variant="ghost"
             size="icon"
             aria-label={`Odstranit kategorii ${name}`}
-            className="ml-auto text-destructive hover:bg-destructive/10"
+            className="text-destructive hover:bg-destructive/10 ml-auto"
             onClick={onDelete}
           >
             <Trash2 aria-hidden="true" />
