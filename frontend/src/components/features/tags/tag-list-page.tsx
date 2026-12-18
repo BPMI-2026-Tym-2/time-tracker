@@ -16,6 +16,7 @@ import {
 import { authClient } from '@/lib/auth-client';
 import { cn } from '@/lib/utils';
 import { CreateTagDialog } from './create-tag-dialog';
+import { DeleteTagDialog } from './delete-tag-dialog';
 import { EditTagDialog, type EditableTag } from './edit-tag-dialog';
 import { tagColors } from './tag-colors';
 
@@ -51,6 +52,7 @@ function TagList({
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
   const [editingTag, setEditingTag] = useState<EditableTag | null>(null);
+  const [deletingTag, setDeletingTag] = useState<EditableTag | null>(null);
 
   const personalQueryKey = ['tags', userId, '', 'personal'] as const;
   const groupQueryKey = ['group-tags', userId] as const;
@@ -105,6 +107,7 @@ function TagList({
           onClick={() => {
             if (isEditing) {
               setEditingTag(null);
+              setDeletingTag(null);
               setIsEditing(false);
             } else {
               setIsEditing(true);
@@ -184,7 +187,32 @@ function TagList({
           tag={editingTag}
           userId={userId}
           onClose={() => setEditingTag(null)}
-          onDelete={onDeleteTag}
+          onDelete={
+            editingTag.organizationId === null
+              ? (tagToDelete) => {
+                  if (onDeleteTag) {
+                    onDeleteTag(tagToDelete);
+                  } else {
+                    setEditingTag(null);
+                    setDeletingTag(tagToDelete);
+                  }
+                }
+              : undefined
+          }
+        />
+      ) : null}
+
+      {deletingTag && deletingTag.organizationId === null ? (
+        <DeleteTagDialog
+          key={deletingTag.id}
+          tagId={deletingTag.id}
+          tagName={deletingTag.name}
+          noteCount={deletingTag.noteCount ?? 0}
+          isPersonalTag
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeletingTag(null);
+          }}
         />
       ) : null}
     </main>

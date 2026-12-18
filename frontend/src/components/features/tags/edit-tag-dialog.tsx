@@ -21,7 +21,6 @@ import {
   type PersonalTagResponse,
 } from '@/lib/api/tags';
 import { cn } from '@/lib/utils';
-import { DeleteTagDialog } from './delete-tag-dialog';
 import { TagAssignedCategories } from './tag-assigned-categories';
 import { tagColors } from './tag-colors';
 
@@ -48,11 +47,11 @@ export function EditTagDialog({
   const id = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const [color, setColor] = useState(tag.color);
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [error, setError] = useState<{ message: string; field?: PropertyKey }>();
   const mutation = useUpdateTag(tag.id, tag.organizationId);
   const saving = mutation.isPending;
   const isPersonalTag = tag.organizationId === null;
+  const showDelete = isPersonalTag && Boolean(onDelete);
   const scopeLabel = tag.organizationName ?? 'Osobní';
   const ScopeIcon = isPersonalTag ? UserRound : Users;
 
@@ -90,7 +89,7 @@ export function EditTagDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !saving && !deleteOpen) onClose();
+        if (!open && !saving) onClose();
       }}
     >
       <DialogContent
@@ -243,21 +242,15 @@ export function EditTagDialog({
           <div
             className={cn(
               'flex flex-wrap items-center gap-3 pt-2',
-              isPersonalTag ? 'justify-between' : 'justify-end',
+              showDelete ? 'justify-between' : 'justify-end',
             )}
           >
-            {isPersonalTag ? (
+            {showDelete && onDelete ? (
               <button
                 type="button"
-                aria-haspopup={onDelete ? undefined : 'dialog'}
+                aria-haspopup="dialog"
                 disabled={saving}
-                onClick={() => {
-                  if (onDelete) {
-                    onDelete(tag);
-                  } else {
-                    setDeleteOpen(true);
-                  }
-                }}
+                onClick={() => onDelete(tag)}
                 className="inline-flex h-11 items-center justify-center gap-2 rounded-[10px] bg-[#BA3B37] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#9E2F2C] focus-visible:ring-2 focus-visible:ring-[#BA3B37]/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
               >
                 <Trash2 className="size-4" aria-hidden="true" />
@@ -289,17 +282,6 @@ export function EditTagDialog({
           </div>
         </form>
       </DialogContent>
-      {isPersonalTag && !onDelete ? (
-        <DeleteTagDialog
-          tagId={tag.id}
-          tagName={tag.name}
-          noteCount={tag.noteCount ?? 0}
-          isPersonalTag={isPersonalTag}
-          open={deleteOpen}
-          onOpenChange={setDeleteOpen}
-          onDeleted={onClose}
-        />
-      ) : null}
     </Dialog>
   );
 }
