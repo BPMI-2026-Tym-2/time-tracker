@@ -17,6 +17,8 @@ import type {
   ListOrganizationsQuery,
   ListOrganizationsResponse,
   OrganizationDetailResponse,
+  OrganizationMemberResponse,
+  TransferOwnershipRequest,
 } from '@time-tracker/shared';
 import {
   organizationCategoryColorsSchema,
@@ -400,6 +402,31 @@ async function getOrganization(
   };
 }
 
+async function transferOwnership(
+  requestingUser: RequestingUser,
+  organizationId: string,
+  input: TransferOwnershipRequest,
+): Promise<OrganizationMemberResponse> {
+  const target = await organizationRepository.findMember(organizationId, input.memberId);
+  if (!target) {
+    throw new AppError('Vybraný člen nebyl ve skupině nalezen', 404);
+  }
+  if (target.userId === requestingUser.id) {
+    throw new AppError('Vlastnictví nelze předat sám sobě', 400);
+  }
+
+  const newOwner = await organizationRepository.transferOwnership(
+    organizationId,
+    requestingUser.id,
+    target.id,
+  );
+  if (!newOwner) {
+    throw new AppError('Nemáte dostatečná oprávnění v této organizaci!', 403);
+  }
+
+  return organizationMapper.toMemberResponse(newOwner);
+}
+
 const organizationService = {
   createInvitation,
   respondToInvitation,
@@ -410,6 +437,7 @@ const organizationService = {
   getSettings,
   updateSettings,
   deleteOrganization,
+  transferOwnership,
 };
 
 export default organizationService;

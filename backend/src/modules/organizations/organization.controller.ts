@@ -85,6 +85,24 @@ async function updateSettings(request: Request, response: Response): Promise<voi
   sendData(response, organizationSchema.organizationSettingsResponse.parse(result));
 }
 
+async function transferOwnership(request: Request, response: Response): Promise<void> {
+  if (!request.user) {
+    throw new AppError('Platnost přihlášení vypršela. Přihlaste se prosím znovu', 401);
+  }
+  const { organizationId } = organizationSchema.organizationParams.parse(request.params);
+  const input = organizationSchema.transferOwnershipRequest.safeParse(request.body ?? {});
+  if (!input.success) {
+    throw new AppError(input.error.issues[0].message, 400);
+  }
+  const newOwner = await organizationService.transferOwnership(
+    request.user,
+    organizationId,
+    input.data,
+  );
+
+  sendData(response, organizationSchema.memberResponse.parse(newOwner));
+}
+
 async function deleteOrganization(request: Request, response: Response): Promise<void> {
   const { organizationId } = organizationSchema.organizationParams.parse(request.params);
   await organizationService.deleteOrganization(request, organizationId);
@@ -102,6 +120,7 @@ const organizationController = {
   getSettings,
   updateSettings,
   deleteOrganization,
+  transferOwnership,
 };
 
 export default organizationController;
