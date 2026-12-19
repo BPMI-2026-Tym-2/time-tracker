@@ -20,6 +20,9 @@ import {
   removeShadowedCategoryName,
   updateCategoryById,
   withCategoryTransaction,
+  deleteCategoryById,
+  findCategoryOwnership,
+  findMembershipRole,
 } from './category.repository.js';
 
 const notFoundMessage = 'Kategorie nebyla nalezena.';
@@ -46,6 +49,27 @@ export async function listCategories(userId: string) {
       toCategoryResponse(category, tagsByScope.get(category.organizationId) ?? []),
     ),
   };
+}
+
+export async function deleteCategory(userId: string, id: string) {
+  const category = await findCategoryOwnership(id);
+  if (!category) throw new AppError(notFoundMessage, 404);
+  if (category.organizationId) {
+    const membership = await findMembershipRole(userId, category.organizationId);
+    if (!membership) throw new AppError(notFoundMessage, 404);
+    const role = membership.role === 'owner' ? owner : member;
+    if (!role.authorize({ category: ['delete'] }).success)
+      throw new AppError('Nemáte oprávnění odstranit kategorii v této skupině.', 403);
+  } else if (category.userId !== userId) {
+    throw new AppError(notFoundMessage, 404);
+  }
+
+  try {
+    await deleteCategoryById(id);
+  } catch (error) {
+    if (isPrismaError(error) && error.code === 'P2025') throw new AppError(notFoundMessage, 404);
+    throw error;
+  }
 }
 
 export async function createCategory(userId: string, input: CreateCategoryRequest) {

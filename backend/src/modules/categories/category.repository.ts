@@ -113,6 +113,37 @@ export async function removeShadowedCategoryName(
   }
 }
 
+export function findCategoryOwnership(id: string) {
+  return prisma.category.findUnique({
+    where: { id },
+    select: { userId: true, organizationId: true },
+  });
+}
+
+export function findMembershipRole(userId: string, organizationId: string) {
+  return prisma.member.findFirst({
+    where: { userId, organizationId, role: { in: ['owner', 'member'] } },
+    select: { role: true },
+  });
+}
+
+export function deleteCategoryById(id: string) {
+  return prisma.$transaction(async (tx) => {
+    // Aktivity zůstávají, jen přestanou odkazovat na odstraněnou kategorii.
+    const activities = await tx.activity.findMany({
+      where: { categoryIds: { has: id } },
+      select: { id: true, categoryIds: true },
+    });
+    for (const activity of activities) {
+      await tx.activity.update({
+        where: { id: activity.id },
+        data: { categoryIds: activity.categoryIds.filter((categoryId) => categoryId !== id) },
+      });
+    }
+    await tx.category.delete({ where: { id } });
+  });
+}
+
 export async function insertCategory(userId: string, input: CreateCategoryRequest) {
   const { organizationId, tagIds, tagNames, useTags, ...appearance } = input;
   const ids = useTags === false ? [] : [...new Set(tagIds)];
