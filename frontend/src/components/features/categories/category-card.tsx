@@ -1,5 +1,7 @@
 import type { CategoryResponse } from '@time-tracker/shared';
+import { Trash2 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { TagColorDot } from '../tags/tag-color-dot';
 import { tagColors } from '../tags/tag-colors';
 import { categoryColors, categoryIcons } from './category-appearance';
@@ -7,9 +9,10 @@ import { categoryColors, categoryIcons } from './category-appearance';
 type CategoryCardProps = Pick<CategoryResponse, 'name' | 'color' | 'icon'> & {
   scope?: string;
   tags?: CategoryResponse['tags'];
+  onDelete?: () => void;
 };
 
-export function CategoryCard({ name, color, icon, scope, tags }: CategoryCardProps) {
+export function CategoryCard({ name, color, icon, scope, tags, onDelete }: CategoryCardProps) {
   const appearance = categoryColors[color];
   const { icon: Icon, label } = categoryIcons[icon];
 
@@ -44,6 +47,18 @@ export function CategoryCard({ name, color, icon, scope, tags }: CategoryCardPro
           )}
           {scope && <p className="text-muted-foreground text-sm">{scope}</p>}
         </div>
+        {onDelete && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Odstranit kategorii ${name}`}
+            className="text-destructive hover:bg-destructive/10 ml-auto"
+            onClick={onDelete}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        )}
       </CardContent>
     </Card>
   );

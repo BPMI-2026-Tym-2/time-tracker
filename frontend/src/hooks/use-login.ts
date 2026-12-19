@@ -57,23 +57,22 @@ export function useLogin() {
   const googleMutation = useMutation({
     mutationFn: async () => {
       const frontendUrl = window.location.origin;
-      let result;
 
       try {
-        result = await authClient.signIn.social({
+        const result = await authClient.signIn.social({
           provider: 'google',
+          disableRedirect: true,
           callbackURL: `${frontendUrl}/overview`,
           errorCallbackURL: `${frontendUrl}/login`,
+          fetchOptions: { signal: AbortSignal.timeout(15000) },
         });
+        if (result.error || !result.data?.url) throw new Error();
+        const target = new URL(result.data.url);
+        if (target.origin !== 'https://accounts.google.com') throw new Error();
+        window.location.assign(target.href);
       } catch {
-        throw new Error(GENERIC_AUTH_ERROR);
+        throw new Error('Přihlášení přes Google se nezdařilo. Zkuste to prosím znovu.');
       }
-
-      if (result.error) {
-        throw new Error(GENERIC_AUTH_ERROR);
-      }
-
-      return result.data;
     },
   });
 

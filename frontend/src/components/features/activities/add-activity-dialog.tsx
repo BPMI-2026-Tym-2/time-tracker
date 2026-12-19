@@ -1,13 +1,9 @@
 'use client';
 
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, type FormEvent } from 'react';
 import { addDays, format } from 'date-fns';
 import { X } from 'lucide-react';
-import {
-  activityCalendarDate,
-  pastActivityDateMessage,
-  type ActivityResponse,
-} from '@time-tracker/shared';
+import type { ActivityResponse } from '@time-tracker/shared';
 import { useActivitySubmission } from './use-activity-submission';
 import { Button } from '@/components/ui/button';
 import {
@@ -51,7 +47,6 @@ export function AddActivityDialog({
   const id = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const startInput = useRef<HTMLInputElement>(null);
-  const [dateError, setDateError] = useState(false);
   const {
     error,
     setError,
@@ -64,7 +59,6 @@ export function AddActivityDialog({
     confirmOverlap,
   } = useActivitySubmission(userId, organizationId, onSaved);
 
-  const today = activityCalendarDate();
   const initialDate = format(startedAt, 'yyyy-MM-dd');
   const fieldsDisabled = busy || Boolean(overlappingActivity);
 
@@ -79,11 +73,6 @@ export function AddActivityDialog({
 
     const fields = new FormData(event.currentTarget);
     const date = String(fields.get('date') ?? '');
-    if (date && date < activityCalendarDate()) {
-      setDateError(true);
-      return;
-    }
-    setDateError(false);
     const startTime = String(fields.get('startedAt') ?? '');
     const endTime = String(fields.get('endedAt') ?? '');
     const initialStart = format(startedAt, dateTimeFormat);
@@ -173,25 +162,10 @@ export function AddActivityDialog({
               name="date"
               type="date"
               className="h-11"
-              min={today}
-              defaultValue={initialDate < today ? today : initialDate}
+              defaultValue={initialDate}
               required
               disabled={fieldsDisabled}
-              aria-invalid={dateError}
-              aria-describedby={dateError ? `${id}-date-error` : undefined}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                setDateError(Boolean(value && value < activityCalendarDate()));
-              }}
-              onInvalid={(event) => {
-                if (event.currentTarget.validity.rangeUnderflow) setDateError(true);
-              }}
             />
-            {dateError && (
-              <p id={`${id}-date-error`} role="alert" className="text-destructive text-sm">
-                {pastActivityDateMessage}
-              </p>
-            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor={`${id}-start`}>Začátek</Label>

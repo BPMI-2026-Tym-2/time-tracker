@@ -8,7 +8,6 @@ import {
   activityCalendarDate,
   activitySchema,
   invalidActivityFieldMessage,
-  pastActivityDateMessage,
 } from '@time-tracker/shared';
 import { app } from '../backend/src/app.js';
 import { env } from '../backend/src/config/env.js';
@@ -283,7 +282,7 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     assert.deepEqual((await readRecorder(personalPath + filters)).items, [saved]);
   });
 
-  test('odmítne vytvoření osobní i skupinové aktivity před dneškem', async () => {
+  test('umožní vytvoření osobní i skupinové aktivity před dneškem', async () => {
     const yesterday = activityCalendarDate(new Date(Date.parse(interval.startedAt) - 86_400_000));
     for (const path of [personalPath, groupPath]) {
       const response = await createActivity(
@@ -291,8 +290,12 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
         { ...interval, startedAt: `${yesterday}T12:00:00Z`, endedAt: `${yesterday}T13:00:00Z` },
         memberCookie,
       );
-      assert.equal(response.status, 400);
-      assert.equal((await response.json()).error, pastActivityDateMessage);
+      assert.equal(response.status, 201);
+      const saved = activitySchema.activityResponse.parse(await response.json());
+      assert.equal(saved.startedAt.toISOString(), `${yesterday}T12:00:00.000Z`);
+      assert.equal(saved.endedAt.toISOString(), `${yesterday}T13:00:00.000Z`);
+      const filters = `?from=${yesterday}T11:00:00Z&to=${yesterday}T14:00:00Z`;
+      assert.ok((await readRecorder(path + filters)).items.some(({ id }) => id === saved.id));
     }
   });
 

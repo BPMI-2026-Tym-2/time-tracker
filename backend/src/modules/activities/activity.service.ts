@@ -1,7 +1,5 @@
 import {
-  activityCalendarDate,
   invalidActivityFieldMessage,
-  pastActivityDateMessage,
   type ActivityDetailResponse,
   type ActivityResponse,
   type CreateActivityInput,
@@ -33,10 +31,6 @@ async function createActivity(
   userId: string,
   organizationId?: string,
 ): Promise<ActivityResponse> {
-  if (activityCalendarDate(input.startedAt) < activityCalendarDate()) {
-    throw new AppError(pastActivityDateMessage, 400);
-  }
-
   const activity = await activityRepository.createActivity(input, userId, organizationId);
   return activityMapper.toActivityResponse(activity);
 }
