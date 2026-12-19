@@ -1,8 +1,15 @@
-import { tagSchema, type CreateTagRequest, type UpdateTagRequest } from '@time-tracker/shared';
+import {
+  tagSchema,
+  type CreateTagRequest,
+  type TagResponse,
+  type UpdateTagRequest,
+} from '@time-tracker/shared';
 import { publicEnv } from '@/lib/env';
 
 export const duplicateTagNameMessage = 'Štítek s tímto názvem již existuje.';
 export const updateTagErrorMessage = 'Chyba při ukládání změn štítku.';
+export const deletedTagErrorMessage = 'Štítek již neexistuje nebo byl odstraněn.';
+export const deleteTagErrorMessage = 'Štítek se nepodařilo odstranit. Zkuste to prosím znovu.';
 
 const apiUrl = publicEnv.apiUrl.replace(/\/+$/, '');
 
@@ -72,4 +79,56 @@ export async function updateTag(
   const result = tagSchema.tagResponse.safeParse(await response.json().catch(() => null));
   if (!result.success) throw new Error(updateTagErrorMessage);
   return result.data;
+}
+
+export type PersonalTagResponse = TagResponse & {
+  noteCount: number;
+};
+
+export async function listPersonalTags(
+  signal: AbortSignal,
+): Promise<{ items: PersonalTagResponse[] }> {
+  const response = await fetch(tagUrl(''), { credentials: 'include', signal });
+  if (!response.ok) throw new Error('Štítky se nepodařilo načíst.');
+  const payload = (await response.json()) as { items?: unknown };
+  if (!Array.isArray(payload?.items)) throw new Error('Štítky se nepodařilo načíst.');
+
+  const items = payload.items.map((item) => {
+    const tag = tagSchema.tagResponse.parse(item);
+    const rawCount = (item as { noteCount?: unknown } | null)?.noteCount;
+    if (
+      rawCount !== undefined &&
+      (typeof rawCount !== 'number' || !Number.isInteger(rawCount) || rawCount < 0)
+    ) {
+      throw new Error('Štítky se nepodařilo načíst.');
+    }
+    return { ...tag, noteCount: rawCount ?? 0 };
+  });
+
+  return { items };
+}
+
+export async function deleteTag(tagId: string): Promise<void> {
+  const trimmedId = tagId.trim();
+  if (!trimmedId) throw new Error(deleteTagErrorMessage);
+
+  const response = await fetch(`${tagUrl('')}/${encodeURIComponent(trimmedId)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  }).catch(() => {
+    throw new Error(deleteTagErrorMessage);
+  });
+
+  if (response.ok) return;
+
+  const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+  const message = typeof payload?.error === 'string' ? payload.error.trim() : '';
+
+  if (response.status === 404 && message) {
+    throw new Error(message);
+  }
+  if (response.status < 500 && message) {
+    throw new Error(message);
+  }
+  throw new Error(deleteTagErrorMessage);
 }
