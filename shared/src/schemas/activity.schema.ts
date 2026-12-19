@@ -11,7 +11,6 @@ export function activityCalendarDate(date = new Date()) {
   return activityDateFormatter.format(date);
 }
 
-export const pastActivityDateMessage = 'Aktivity nelze vytvářet do minulosti.';
 export const invalidActivityFieldMessage = 'Špatně vyplněné pole.';
 
 const id = z.string().min(1);

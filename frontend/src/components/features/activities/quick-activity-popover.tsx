@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { X } from 'lucide-react';
-import { activityCalendarDate, pastActivityDateMessage } from '@time-tracker/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -88,10 +87,6 @@ export function QuickActivityPopover({
     const endedAt = calendarLocalTime(selection.day, range.end);
     if (!startedAt || !endedAt) {
       setError('Vyberte platný začátek a konec aktivity.');
-      return;
-    }
-    if (activityCalendarDate(startedAt) < activityCalendarDate()) {
-      setError(pastActivityDateMessage);
       return;
     }
 
