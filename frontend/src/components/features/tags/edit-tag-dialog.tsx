@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { Check, Lock, Tag, Trash2, UserRound, Users, X } from 'lucide-react';
+import { Check, Lock, Tag, UserRound, Users, X } from 'lucide-react';
 import { tagSchema, type TagResponse } from '@time-tracker/shared';
 import {
   Dialog,
@@ -20,7 +20,6 @@ import {
   updateTagErrorMessage,
   type PersonalTagResponse,
 } from '@/lib/api/tags';
-import { cn } from '@/lib/utils';
 import { TagAssignedCategories } from './tag-assigned-categories';
 import { tagColors } from './tag-colors';
 
@@ -37,12 +36,10 @@ export function EditTagDialog({
   tag,
   userId,
   onClose,
-  onDelete,
 }: {
   tag: EditableTag;
   userId: string;
   onClose: () => void;
-  onDelete?: (tag: EditableTag) => void;
 }) {
   const id = useId();
   const nameInput = useRef<HTMLInputElement>(null);
@@ -51,7 +48,6 @@ export function EditTagDialog({
   const mutation = useUpdateTag(tag.id, tag.organizationId);
   const saving = mutation.isPending;
   const isPersonalTag = tag.organizationId === null;
-  const showDelete = isPersonalTag && Boolean(onDelete);
   const scopeLabel = tag.organizationName ?? 'Osobní';
   const ScopeIcon = isPersonalTag ? UserRound : Users;
 
@@ -239,46 +235,26 @@ export function EditTagDialog({
             </p>
           ) : null}
 
-          <div
-            className={cn(
-              'flex flex-wrap items-center gap-3 pt-2',
-              showDelete ? 'justify-between' : 'justify-end',
-            )}
-          >
-            {showDelete && onDelete ? (
-              <button
-                type="button"
-                aria-haspopup="dialog"
-                disabled={saving}
-                onClick={() => onDelete(tag)}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-[10px] bg-[#BA3B37] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#9E2F2C] focus-visible:ring-2 focus-visible:ring-[#BA3B37]/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
-              >
-                <Trash2 className="size-4" aria-hidden="true" />
-                Odstranit
-              </button>
-            ) : null}
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+            <DialogClose
+              render={
+                <button
+                  type="button"
+                  disabled={saving}
+                  className="inline-flex h-11 items-center justify-center rounded-[10px] border border-[#D8CBB5] bg-[#F9F7F1] px-5 text-sm font-semibold text-[#1C3123] transition-colors hover:bg-[#ECDFCA] focus-visible:ring-2 focus-visible:ring-[#50775D] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+                />
+              }
+            >
+              Zrušit
+            </DialogClose>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <DialogClose
-                render={
-                  <button
-                    type="button"
-                    disabled={saving}
-                    className="inline-flex h-11 items-center justify-center rounded-[10px] border border-[#D8CBB5] bg-[#F9F7F1] px-5 text-sm font-semibold text-[#1C3123] transition-colors hover:bg-[#ECDFCA] focus-visible:ring-2 focus-visible:ring-[#50775D] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
-                  />
-                }
-              >
-                Zrušit
-              </DialogClose>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex h-11 items-center justify-center rounded-[10px] bg-[#1C3123] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#2A4733] focus-visible:ring-2 focus-visible:ring-[#50775D] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
-              >
-                {saving ? 'Ukládám…' : 'Uložit změny'}
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex h-11 items-center justify-center rounded-[10px] bg-[#1C3123] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#2A4733] focus-visible:ring-2 focus-visible:ring-[#50775D] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60"
+            >
+              {saving ? 'Ukládám…' : 'Uložit změny'}
+            </button>
           </div>
         </form>
       </DialogContent>
