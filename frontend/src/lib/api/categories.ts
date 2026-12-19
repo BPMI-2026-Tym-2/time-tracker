@@ -13,6 +13,7 @@ const categoryUrl = `${publicEnv.apiUrl.replace(/\/+$/, '')}/api/categories`;
 export const categoryUpdateError = 'Chyba při ukládání změn kategorie.';
 
 export type EditableCategoryResponse = CategoryResponse;
+const categoryDeleteError = 'Kategorii se nepodařilo odstranit. Zkuste to prosím znovu.';
 
 export async function listCategories(signal: AbortSignal) {
   const response = await fetch(categoryUrl, { credentials: 'include', signal });
@@ -61,6 +62,25 @@ export async function updateCategory(id: string, input: UpdateCategoryRequest) {
   }
   if (!response.ok) throw new Error(categoryUpdateError);
   return categorySchema.categoryResponse.parse(await response.json());
+}
+
+export async function deleteCategory(categoryId: string): Promise<void> {
+  const response = await fetch(`${categoryUrl}/${encodeURIComponent(categoryId)}`, {
+    credentials: 'include',
+    method: 'DELETE',
+  });
+
+  if (response.status === 204) return;
+  if (response.status === 401) {
+    throw new Error('Přihlášení vypršelo. Přihlaste se prosím znovu.');
+  }
+  if (response.status === 403) {
+    throw new Error('Nemáte oprávnění odstranit tuto kategorii.');
+  }
+  if (response.ok) {
+    throw new Error('Server vrátil neočekávanou odpověď při odstraňování kategorie.');
+  }
+  throw new Error(categoryDeleteError);
 }
 
 export async function listOwnedCategoryGroups() {
