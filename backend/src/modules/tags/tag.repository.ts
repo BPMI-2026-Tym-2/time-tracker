@@ -70,6 +70,46 @@ export function findTagById(scope: TagScope, id: string) {
   return 'userId' in scope ? prisma.personalTag.findUnique(args) : prisma.tag.findUnique(args);
 }
 
+export async function countActivitiesByTagIds(tagIds: string[]) {
+  const counts = new Map<string, number>();
+  if (!tagIds.length) return counts;
+  const activities = await prisma.activity.findMany({
+    where: { tagIds: { hasSome: tagIds } },
+    select: { tagIds: true },
+  });
+  for (const { tagIds: ids } of activities) {
+    for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function deletePersonalTagById(userId: string, id: string) {
+  return prisma.$transaction(async (tx) => {
+    // Aktivity a kategorie zůstávají, jen přestanou odkazovat na odstraněný štítek.
+    const activities = await tx.activity.findMany({
+      where: { tagIds: { has: id } },
+      select: { id: true, tagIds: true },
+    });
+    for (const activity of activities) {
+      await tx.activity.update({
+        where: { id: activity.id },
+        data: { tagIds: activity.tagIds.filter((tagId) => tagId !== id) },
+      });
+    }
+    const categories = await tx.category.findMany({
+      where: { tagIds: { has: id } },
+      select: { id: true, tagIds: true },
+    });
+    for (const category of categories) {
+      await tx.category.update({
+        where: { id: category.id },
+        data: { tagIds: category.tagIds.filter((tagId) => tagId !== id) },
+      });
+    }
+    await tx.personalTag.delete({ where: { id, userId } });
+  });
+}
+
 export function insertTag(
   scope: TagScope,
   input: TagWriteInput,
