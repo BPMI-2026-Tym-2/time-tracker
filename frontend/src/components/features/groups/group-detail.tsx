@@ -12,6 +12,7 @@ import { DEFAULT_GROUP_CATEGORIES } from './default-group-categories';
 import { tagColors } from '@/components/features/tags/tag-colors';
 import { TagColorDot } from '@/components/features/tags/tag-color-dot';
 import { DEFAULT_GROUP_TAGS } from './default-group-tags';
+import { TransferOwnershipDialog } from './transfer-ownership-dialog';
 
 const roleLabels = { owner: 'Vlastník', member: 'Člen' } as const;
 
@@ -56,6 +57,9 @@ export function GroupDetail({ groupId }: { groupId: string }) {
               Seznam uživatelů
             </Button>
           )}
+          {data.currentUserRole === 'owner' ? (
+            <TransferOwnershipDialog groupId={groupId} groupName={data.name} />
+          ) : null}
           <Button variant="outline" render={<Link href="/groups" />} nativeButton={false}>
             Zpět na skupiny
           </Button>
