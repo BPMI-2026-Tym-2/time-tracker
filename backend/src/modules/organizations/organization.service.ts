@@ -17,6 +17,8 @@ import type {
   ListOrganizationsQuery,
   ListOrganizationsResponse,
   OrganizationDetailResponse,
+  OrganizationMemberResponse,
+  TransferOwnershipRequest,
 } from '@time-tracker/shared';
 import {
   organizationCategoryColorsSchema,
@@ -106,8 +108,8 @@ async function createOrganization(
   input: CreateOrganizationRequest,
 ): Promise<CreateOrganizationResponse> {
   if (!request.user) throw new AppError('Přihlaste se prosím znovu.', 401);
-  const [personalTagColors, categoryRecords] = await Promise.all([
-    getPersonalTagColors(request.user.id, input.tags),
+  const [personalTags, categoryRecords] = await Promise.all([
+    input.tags.length ? findTags({ userId: request.user.id }) : [],
     input.categories.length ? findPersonalCategoryColors(request.user.id, input.categories) : [],
   ]);
   const categoryNames = [...new Set(input.categories)];
@@ -121,19 +123,22 @@ async function createOrganization(
   const colorsByCategory = new Map(
     categoryRecords.reverse().map(({ name, color }) => [name, color ?? 'green']),
   );
-  const colorsByTag = new Map(personalTagColors.map(({ name, color }) => [name, color]));
+  const sourcesByName = new Map(personalTags.map((tag) => [tag.name, tag]));
   const categoryColors = organizationCategoryColorsSchema.parse(
     categoryNames.map((name) => ({ name, color: colorsByCategory.get(name) ?? 'gray' })),
   );
   const tagColors = organizationTagColorsSchema.parse(
-    tagNames.map((name) => ({ name, color: colorsByTag.get(name) ?? 'gray' })),
+    tagNames.map((name) => ({ name, color: sourcesByName.get(name)?.color ?? 'gray' })),
   );
   const groupTags = tagColors.map((tag) => ({
     ...tag,
+    sourcePersonalTagId: sourcesByName.get(tag.name)?.id,
     normalizedName: normalizeTagName(tag.name),
     id: randomUUID(),
   }));
-  const inheritedTagIds = groupTags.filter(({ name }) => colorsByTag.has(name)).map(({ id }) => id);
+  const inheritedTagIds = groupTags
+    .filter(({ sourcePersonalTagId }) => sourcePersonalTagId)
+    .map(({ id }) => id);
   const organization = await auth.api.createOrganization({
     headers: fromNodeHeaders(request.headers),
     body: {
@@ -400,6 +405,31 @@ async function getOrganization(
   };
 }
 
+async function transferOwnership(
+  requestingUser: RequestingUser,
+  organizationId: string,
+  input: TransferOwnershipRequest,
+): Promise<OrganizationMemberResponse> {
+  const target = await organizationRepository.findMember(organizationId, input.memberId);
+  if (!target) {
+    throw new AppError('Vybraný člen nebyl ve skupině nalezen', 404);
+  }
+  if (target.userId === requestingUser.id) {
+    throw new AppError('Vlastnictví nelze předat sám sobě', 400);
+  }
+
+  const newOwner = await organizationRepository.transferOwnership(
+    organizationId,
+    requestingUser.id,
+    target.id,
+  );
+  if (!newOwner) {
+    throw new AppError('Nemáte dostatečná oprávnění v této organizaci!', 403);
+  }
+
+  return organizationMapper.toMemberResponse(newOwner);
+}
+
 const organizationService = {
   createInvitation,
   respondToInvitation,
@@ -410,6 +440,7 @@ const organizationService = {
   getSettings,
   updateSettings,
   deleteOrganization,
+  transferOwnership,
 };
 
 export default organizationService;

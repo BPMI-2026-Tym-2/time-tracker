@@ -123,7 +123,27 @@ export function insertTag(
 
 export function updateTagById(scope: TagScope, id: string, input: TagWriteInput) {
   const data = { ...input, description: input.description || null };
-  return 'userId' in scope
-    ? prisma.personalTag.update({ where: { id, userId: scope.userId }, data })
-    : prisma.tag.update({ where: { id, organizationId: scope.organizationId }, data });
+  if ('organizationId' in scope) {
+    // A direct group edit makes this copy independent.
+    return prisma.tag.update({
+      where: { id, organizationId: scope.organizationId },
+      data: { ...data, sourcePersonalTagId: null },
+    });
+  }
+  return prisma.$transaction(async (tx) => {
+    const tag = await tx.personalTag.update({ where: { id, userId: scope.userId }, data });
+    const memberships = await tx.member.findMany({
+      where: { userId: scope.userId, role: { in: ['owner', 'member'] } },
+      select: { organizationId: true },
+    });
+    // Legacy copies have no reliable source ID. Never infer one from a name.
+    await tx.tag.updateMany({
+      where: {
+        sourcePersonalTagId: id,
+        organizationId: { in: memberships.map(({ organizationId }) => organizationId) },
+      },
+      data,
+    });
+    return tag;
+  });
 }

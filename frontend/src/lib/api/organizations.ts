@@ -135,6 +135,27 @@ export async function deleteOrganization(organizationId: string): Promise<void> 
   }
 }
 
+export async function transferOrganizationOwnership(
+  organizationId: string,
+  memberId: string,
+): Promise<void> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/organizations/${encodeURIComponent(organizationId)}/ownership-transfer`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({ memberId }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new ApiError(await extractErrorMessage(response), response.status);
+  }
+}
+
 export async function getOrganization(organizationId: string): Promise<OrganizationDetailResponse> {
   const response = await fetch(
     `${API_BASE_URL}/api/organizations/${encodeURIComponent(organizationId)}`,

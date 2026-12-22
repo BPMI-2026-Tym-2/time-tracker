@@ -44,6 +44,11 @@ organizationRouter.delete(
   requireOrganizationRole('owner'),
   asyncHandler(organizationController.deleteOrganization),
 );
+organizationRouter.post(
+  '/:organizationId/ownership-transfer',
+  requireOrganizationRole('owner'),
+  asyncHandler(organizationController.transferOwnership),
+);
 organizationRouter.get(
   '/:organizationId/members',
   requireOrganizationRole('owner', 'member'),

@@ -29,6 +29,13 @@ const memberResponse = z.object({
   joinedAt: z.coerce.date(),
 });
 
+const transferOwnershipRequest = z.strictObject({
+  memberId: z
+    .string({ error: 'Vyberte nového vlastníka skupiny' })
+    .trim()
+    .min(1, 'Vyberte nového vlastníka skupiny'),
+});
+
 const listMembersResponse = z.object({
   organization: z.object({
     id: z.string().min(1),
@@ -192,6 +199,7 @@ export const organizationSchema = {
   listMembersQuery,
   listMembersResponse,
   memberResponse,
+  transferOwnershipRequest,
   createOrganizationRequest,
   createOrganizationResponse,
   organizationDetailResponse,
@@ -208,6 +216,7 @@ export type OrganizationRole = z.infer<typeof role>;
 export type OrganizationMemberResponse = z.infer<typeof memberResponse>;
 export type ListOrganizationMembersQuery = z.infer<typeof listMembersQuery>;
 export type ListOrganizationMembersResponse = z.infer<typeof listMembersResponse>;
+export type TransferOwnershipRequest = z.infer<typeof transferOwnershipRequest>;
 export type CreateOrganizationRequest = z.infer<typeof createOrganizationRequest>;
 export type CreateOrganizationResponse = z.infer<typeof createOrganizationResponse>;
 export type OrganizationDetailResponse = z.infer<typeof organizationDetailResponse>;
