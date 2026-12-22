@@ -54,7 +54,7 @@ export function TransferOwnershipDialog({ groupId, groupName }: TransferOwnershi
   const [selectedMember, setSelectedMember] = useState<SelectedMember | null>(null);
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const transferMutation = useTransferOrganizationOwnership(groupId);
+  const transferMutation = useTransferOrganizationOwnership(groupId, handleTransferSuccess);
   const membersQuery = useQuery({
     queryKey: ['organizations', groupId, 'ownership-transfer-members', userId, page],
     queryFn: ({ signal }) =>
@@ -109,19 +109,19 @@ export function TransferOwnershipDialog({ groupId, groupName }: TransferOwnershi
   function handleConfirmTransfer() {
     if (!selectedMember || transferMutation.isPending) return;
 
-    transferMutation.mutate(selectedMember.id, {
-      onSuccess: () => {
-        setIsConfirmOpen(false);
-        setIsOpen(false);
-        setSelectedMember(null);
-        setSelectionError(null);
-        setPage(1);
-        toast.add({
-          type: 'success',
-          title: 'Vlastnictví skupiny bylo předáno.',
-          description: `${selectedMemberName} je novým vlastníkem skupiny ${groupName}.`,
-        });
-      },
+    transferMutation.mutate(selectedMember.id);
+  }
+
+  function handleTransferSuccess() {
+    setIsConfirmOpen(false);
+    setIsOpen(false);
+    setSelectedMember(null);
+    setSelectionError(null);
+    setPage(1);
+    toast.add({
+      type: 'success',
+      title: 'Vlastnictví skupiny bylo předáno.',
+      description: `${selectedMemberName} je novým vlastníkem skupiny ${groupName}.`,
     });
   }
 
