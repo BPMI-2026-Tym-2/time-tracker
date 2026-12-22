@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { assignTags, releaseTags } from './category-tags.js';
 import type { Prisma } from '@prisma/client';
 import { duplicateCategoryName, type CreateCategoryRequest } from '@time-tracker/shared';
 import { prisma } from '../../db/prisma.js';
@@ -140,6 +142,7 @@ export function deleteCategoryById(id: string) {
         data: { categoryIds: activity.categoryIds.filter((categoryId) => categoryId !== id) },
       });
     }
+    await releaseTags(tx, id, []);
     await tx.category.delete({ where: { id } });
   });
 }
@@ -163,13 +166,16 @@ export async function insertCategory(userId: string, input: CreateCategoryReques
       });
       if (!group) throw new AppError('Skupina nebyla nalezena.', 404);
     }
-    const tags = [...(await findScopedTagsByIds(tx, userId, organizationId ?? null, ids))];
-    if (tags.length !== ids.length)
+    const selected = await findScopedTagsByIds(tx, userId, organizationId ?? null, ids);
+    if (selected.length !== ids.length)
       throw new AppError('Některé štítky nejsou v tomto rozsahu dostupné.', 400);
     if (names.length) {
       const existing = await findTags(scope, tx);
       const byName = new Map<string, Awaited<ReturnType<typeof insertTag>>>(
-        existing.map((tag) => [tag.normalizedName, tag]),
+        [...existing.filter((t) => !t.categoryId), ...selected].map((tag) => [
+          tag.normalizedName,
+          tag,
+        ]),
       );
       for (const name of names) {
         const normalized = normalizeTagName(name);
@@ -179,10 +185,11 @@ export async function insertCategory(userId: string, input: CreateCategoryReques
         byName.set(normalized, tag);
         if (ids.includes(tag.id)) continue;
         ids.push(tag.id);
-        tags.push(tag);
       }
     }
     if (ids.length > 100) throw new AppError('Můžete přidat nejvýše 100 štítků.', 400);
+    const id = randomUUID();
+    const tags = await assignTags(tx, scope, id, ids);
     try {
       const category = await tx.category.create({
         data: {
@@ -191,7 +198,8 @@ export async function insertCategory(userId: string, input: CreateCategoryReques
             ? { organization: { connect: { id: organizationId } } }
             : { user: { connect: { id: userId } } }),
           useTags: useTags ?? ids.length > 0,
-          tagIds: ids,
+          id,
+          tagIds: tags.map((t) => t.id),
         },
         include: { organization },
       });

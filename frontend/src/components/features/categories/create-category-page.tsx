@@ -1,5 +1,7 @@
 'use client';
 
+import { useTagCategoryNames } from '@/hooks/use-tag-category-names';
+
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -45,6 +47,7 @@ export function CreateCategoryPage() {
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const nameField = useRef<HTMLInputElement>(null);
+  const categoryNames = useTagCategoryNames(userId);
   const groups = useQuery({
     queryKey: ['owned-category-groups', userId],
     queryFn: listOwnedCategoryGroups,
@@ -124,7 +127,7 @@ export function CreateCategoryPage() {
           current && { items: [category, ...current.items.filter(({ id }) => id !== category.id)] },
       );
       void queryClient.invalidateQueries({ queryKey: categoriesKey });
-      if (input.data.tagNames?.length) {
+      if (input.data.tagNames?.length || input.data.tagIds?.length) {
         void queryClient.invalidateQueries({ queryKey: ['tags', userId] });
         void queryClient.invalidateQueries({ queryKey: ['group-tags', userId] });
       }
@@ -271,6 +274,9 @@ export function CreateCategoryPage() {
                         {availableTags.map(({ id, name }) => (
                           <NativeSelectOption key={id} value={id}>
                             {name}
+                            {categoryNames.has(id)
+                              ? ' · ' + categoryNames.get(id) + ' (kopie)'
+                              : ''}
                           </NativeSelectOption>
                         ))}
                       </NativeSelect>

@@ -91,6 +91,7 @@ function ActivityMultiSelect({
   icon,
   options,
   selectedIds,
+  emptyMessage = 'Nejsou dostupné žádné položky.',
   selectedLabels,
   disabled,
   onSelectionChange,
@@ -100,6 +101,7 @@ function ActivityMultiSelect({
   icon: ReactNode;
   options: SelectionOption[];
   selectedIds: string[];
+  emptyMessage?: string;
   selectedLabels: string[];
   disabled: boolean;
   onSelectionChange: (ids: string[]) => void;
@@ -159,7 +161,7 @@ function ActivityMultiSelect({
             ))}
           </ul>
         ) : (
-          <p className="text-muted-foreground text-sm">Nejsou dostupné žádné položky.</p>
+          <p className="text-muted-foreground text-sm">{emptyMessage}</p>
         )}
       </PopoverContent>
     </Popover>
@@ -192,12 +194,12 @@ export function ActivityDetailDialog({
   const canEdit = isAuthor;
 
   const categoriesQuery = useQuery({
-    queryKey: ['categories'],
+    queryKey: ['categories', userId],
     queryFn: ({ signal }) => listCategories(signal),
     retry: false,
   });
   const tagsQuery = useQuery({
-    queryKey: ['tags', activityScopeId],
+    queryKey: ['tags', userId, activityScopeId ?? ''],
     queryFn: ({ signal }) => listTags(activityScopeId ?? '', signal),
     retry: false,
   });
@@ -223,11 +225,22 @@ export function ActivityDetailDialog({
     [activityScopeId, categoriesQuery.data],
   );
   const tagOptions = useMemo(() => {
-    return (tagsQuery.data?.items ?? []).map((tag) => ({
-      id: tag.id,
-      label: tag.name,
-    }));
-  }, [tagsQuery.data]);
+    const options = new Map<string, SelectionOption>();
+    for (const category of categoriesQuery.data?.items ?? []) {
+      if (category.organizationId !== activityScopeId || !draft.categoryIds.includes(category.id))
+        continue;
+      for (const tag of category.tags) {
+        options.set(tag.id, { id: tag.id, label: `${tag.name} · ${category.name}` });
+      }
+    }
+    // Preserve previously saved selections even if the category has since changed.
+    for (const tag of tagsQuery.data?.items ?? []) {
+      if (draft.tagIds.includes(tag.id) && !options.has(tag.id)) {
+        options.set(tag.id, { id: tag.id, label: tag.name });
+      }
+    }
+    return [...options.values()];
+  }, [categoriesQuery.data, tagsQuery.data, activityScopeId, draft.categoryIds, draft.tagIds]);
   const categoryNameById = useMemo(
     () => new Map(categoryOptions.map(({ id, label }) => [id, label])),
     [categoryOptions],
@@ -537,9 +550,20 @@ export function ActivityDetailDialog({
                 label="Štítky"
                 icon={<Tag aria-hidden="true" className="size-4 shrink-0" />}
                 options={tagOptions}
+                emptyMessage={
+                  draft.categoryIds.length
+                    ? 'Vybrané kategorie nemají žádné štítky.'
+                    : 'Nejdříve vyberte kategorii.'
+                }
                 selectedIds={draft.tagIds}
                 selectedLabels={draft.tagIds.map((id) => tagNameById.get(id) ?? `ID ${id}`)}
-                disabled={fieldsDisabled || tagsQuery.isPending || tagsQuery.isError}
+                disabled={
+                  fieldsDisabled ||
+                  categoriesQuery.isPending ||
+                  categoriesQuery.isError ||
+                  tagsQuery.isPending ||
+                  tagsQuery.isError
+                }
                 onSelectionChange={(tagIds) => setDraft((value) => ({ ...value, tagIds }))}
                 onClose={() => void saveSelection('tagIds')}
               />

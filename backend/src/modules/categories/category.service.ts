@@ -1,3 +1,4 @@
+import { assignTags } from './category-tags.js';
 import {
   categorySchema,
   duplicateCategoryName,
@@ -81,7 +82,7 @@ export async function createCategory(userId: string, input: CreateCategoryReques
     } catch (error) {
       // Restart the transaction so it can reuse the tag committed by another request.
       if (
-        !tagNames.length ||
+        (!tagNames.length && !input.tagIds?.length) ||
         !isPrismaError(error) ||
         (error.code !== 'P2002' && error.code !== 'P2034')
       ) {
@@ -121,15 +122,19 @@ export async function updateCategory(userId: string, id: string, input: UpdateCa
 
         const { tagIds, ...fields } = input;
         const ids = tagIds === undefined ? category.tagIds : [...new Set(tagIds)];
-        const tags = await findScopedTagsByIds(tx, userId, category.organizationId, ids);
-        if (tagIds !== undefined && tags.length !== ids.length) {
-          throw new AppError('Některé štítky nejsou v tomto rozsahu dostupné.', 400);
-        }
-
+        const tags =
+          tagIds === undefined
+            ? await findScopedTagsByIds(tx, userId, category.organizationId, ids)
+            : await assignTags(
+                tx,
+                category.organizationId ? { organizationId: category.organizationId } : { userId },
+                id,
+                ids,
+              );
         const updated = await updateCategoryById(tx, id, {
           ...fields,
           ...(input.description !== undefined && { description: input.description || null }),
-          ...(tagIds !== undefined && { tagIds: ids, useTags: ids.length > 0 }),
+          ...(tagIds !== undefined && { tagIds: tags.map((t) => t.id), useTags: ids.length > 0 }),
         });
         if (category.organizationId !== null && name !== category.name) {
           await removeShadowedCategoryName(tx, category.organizationId, category.name);

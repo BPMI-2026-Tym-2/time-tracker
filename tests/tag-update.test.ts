@@ -299,7 +299,7 @@ describe('Úprava štítku (MongoDB)', () => {
     assert.ok(sameNameTags.every(({ organizationName }) => organizationName === 'Turistika'));
   });
 
-  test('souběžné vytvoření kategorií využije jeden štítek a zachová obě přiřazení', async () => {
+  test('souběžné vytvoření kategorií vytvoří samostatné štítky se stejným názvem', async () => {
     const responses = await Promise.all(
       ['Turistika', 'Běh'].map((name, index) =>
         request('POST', '/api/categories', member, {
@@ -321,7 +321,11 @@ describe('Úprava štítku (MongoDB)', () => {
       ),
     );
     assert.equal(first.tags.length, 1);
-    assert.deepEqual(second.tags, first.tags);
+    assert.equal(second.tags.length, 1);
+    assert.notEqual(second.tags[0].id, first.tags[0].id);
+    assert.equal(second.tags[0].name.toLowerCase(), first.tags[0].name.toLowerCase());
+    const standalone = await request('POST', personalPath, member, { name: 'Společný štítek' });
+    assert.equal(standalone.status, 201);
     const duplicate = await request('POST', personalPath, member, { name: 'Společný štítek' });
     assert.equal(duplicate.status, 409);
   });

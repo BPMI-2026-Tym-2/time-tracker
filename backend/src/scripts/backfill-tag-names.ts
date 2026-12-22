@@ -20,7 +20,14 @@ async function audit(target: Target): Promise<Audit> {
       options: {
         limit: batchSize,
         sort: { _id: 1 },
-        projection: { _id: 1, [owner]: 1, name: 1, normalizedName: 1 },
+        projection: {
+          _id: 1,
+          [owner]: 1,
+          categoryId: 1,
+          detachedId: 1,
+          name: 1,
+          normalizedName: 1,
+        },
       },
     };
     const documents =
@@ -37,7 +44,7 @@ async function audit(target: Target): Promise<Audit> {
 
       const normalizedName = normalizeTagName(name);
       const tag = { id, scope, name, normalizedName };
-      const key = JSON.stringify([scope, normalizedName]);
+      const key = JSON.stringify([scope, document.categoryId, document.detachedId, normalizedName]);
       const first = byScopeAndName.get(key);
       if (first) {
         conflicts.push(JSON.stringify({ collection, scope, normalizedName, ids: [first.id, id] }));
@@ -90,7 +97,7 @@ async function main() {
     return;
   }
   for (const collection of plan) await applyBackfill(collection);
-  await ensureTagNameIndexes();
+  await ensureTagNameIndexes(true);
   console.log('Tag names are backfilled and both unique indexes are installed.');
 }
 

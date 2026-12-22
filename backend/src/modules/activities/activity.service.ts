@@ -61,14 +61,19 @@ async function updateActivity(
   const activity = await getOwnedActivity(activityId, userId, organizationId);
   const { categoryIds = [], tagIds = [], sharedOrganizationIds = [] } = input;
   const scope = activity.organizationId;
-  const [categoryCount, tagCount, organizationCount] = await Promise.all([
-    categoryIds.length && activityRepository.countAssignableCategories(categoryIds, userId, scope),
+  const added = tagIds.filter((id) => !activity.tagIds.includes(id));
+  const selected = input.categoryIds ?? activity.categoryIds;
+  const [categories, tagCount, organizationCount] = await Promise.all([
+    input.categoryIds || added.length
+      ? activityRepository.findAssignableCategories(selected, userId, scope)
+      : [],
     tagIds.length && activityRepository.countAssignableTags(tagIds, userId, scope),
     sharedOrganizationIds.length &&
       activityRepository.countShareableOrganizations(sharedOrganizationIds, userId),
   ]);
   if (
-    categoryCount !== categoryIds.length ||
+    (input.categoryIds && categories.length !== categoryIds.length) ||
+    added.some((id) => !categories.some((category) => category.tagIds.includes(id))) ||
     tagCount !== tagIds.length ||
     organizationCount !== sharedOrganizationIds.length
   ) {
