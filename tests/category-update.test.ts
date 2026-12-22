@@ -381,9 +381,10 @@ describe('Úprava kategorie (MongoDB)', () => {
     );
     const retried = await edit(sportId, patch);
     assert.equal(retried.name, patch.name);
-    assert.deepEqual(
-      retried.tags.map(({ id }) => id),
-      [a],
-    );
+    assert.equal(retried.tags.length, 1);
+    const original = await prisma.tag.findUniqueOrThrow({ where: { id: a } });
+    assert.equal(retried.tags[0].name, original.name);
+    if (original.categoryId !== sportId) assert.notEqual(retried.tags[0].id, a);
+    assert.deepEqual((await stored(sportId)).tagIds, [retried.tags[0].id]);
   });
 });

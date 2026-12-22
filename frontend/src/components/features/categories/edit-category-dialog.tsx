@@ -1,6 +1,8 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useTagCategoryNames } from '@/hooks/use-tag-category-names';
+
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, EllipsisVertical, LockKeyhole, Tag, Trash2, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { categorySchema, emptyCategoryName } from '@time-tracker/shared';
@@ -49,6 +51,8 @@ export function EditCategoryDialog({
   const [description, setDescription] = useState(category.description ?? '');
   const [color, setColor] = useState(category.color);
   const [icon, setIcon] = useState(category.icon);
+  const categoryNames = useTagCategoryNames(userId);
+  const queryClient = useQueryClient();
   const [selectedTagIds, setSelectedTagIds] = useState(category.tags.map(({ id }) => id));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -120,6 +124,8 @@ export function EditCategoryDialog({
         description: description.trim(),
         tagIds,
       });
+      void queryClient.invalidateQueries({ queryKey: ['tags', userId] });
+      void queryClient.invalidateQueries({ queryKey: ['group-tags', userId] });
       onSaved(updated);
       onClose();
     } catch (failure) {
@@ -291,7 +297,13 @@ export function EditCategoryDialog({
                               checked={selectedTagIds.includes(tag.id)}
                               onCheckedChange={(checked) => toggleTag(tag.id, checked)}
                             />
-                            <span className="min-w-0 flex-1 wrap-break-word">{tag.name}</span>
+                            <span className="min-w-0 flex-1 wrap-break-word">
+                              {tag.name}
+                              {categoryNames.has(tag.id) &&
+                              !category.tags.some((item) => item.id === tag.id)
+                                ? ' · ' + categoryNames.get(tag.id) + ' (kopie)'
+                                : ''}
+                            </span>
                           </label>
                         </li>
                       ))}

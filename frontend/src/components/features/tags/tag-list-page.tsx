@@ -1,5 +1,7 @@
 'use client';
 
+import { useTagCategoryNames } from '@/hooks/use-tag-category-names';
+
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -48,6 +50,7 @@ function TagList({
   userId: string;
   onDeleteTag?: (tag: EditableTag) => void;
 }) {
+  const categoryNames = useTagCategoryNames(userId);
   const queryClient = useQueryClient();
   const [editingTag, setEditingTag] = useState<EditableTag | null>(null);
   const [deletingTag, setDeletingTag] = useState<EditableTag | null>(null);
@@ -125,7 +128,10 @@ function TagList({
                   aria-label={tagColors[tag.color].label}
                 />
                 <div className="min-w-0 flex-1 wrap-break-word">
-                  <p className="font-semibold">{tag.name}</p>
+                  <p className="font-semibold">
+                    {tag.name}
+                    {categoryNames.has(tag.id) ? ' · ' + categoryNames.get(tag.id) : ''}
+                  </p>
                   {tag.organizationName && (
                     <p className="text-muted-foreground text-sm">{tag.organizationName}</p>
                   )}

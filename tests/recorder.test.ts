@@ -342,6 +342,12 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     const sharedPath = `${groupPath}/${activity.id}`;
     const headers = { Cookie: memberCookie };
 
+    await prisma.category.update({ where: { id: category.id }, data: { tagIds: [tag.id] } });
+    await prisma.category.update({
+      where: { id: groupCategory.id },
+      data: { tagIds: [groupTag.id] },
+    });
+    assert.equal((await patchActivity(detailPath, { tagIds: [tag.id] })).status, 400);
     const renamed = await patchActivity(detailPath, { name: '  Nový název  ' });
     assert.equal(renamed.status, 200);
     const renamedDetail = activitySchema.detailResponse.parse(await renamed.json());

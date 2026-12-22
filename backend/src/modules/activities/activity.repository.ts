@@ -95,8 +95,9 @@ function findOwnedActivity(activityId: string, userId: string, organizationId?: 
   });
 }
 
-function countAssignableCategories(ids: string[], userId: string, organizationId: string | null) {
-  return prisma.category.count({
+function findAssignableCategories(ids: string[], userId: string, organizationId: string | null) {
+  return prisma.category.findMany({
+    select: { tagIds: true },
     where: {
       id: { in: ids },
       ...(organizationId ? { organizationId } : { userId, OR: withoutOrganization }),
@@ -218,7 +219,7 @@ export const activityRepository = {
   hasActivities,
   createActivity,
   findOwnedActivity,
-  countAssignableCategories,
+  findAssignableCategories,
   countAssignableTags,
   countShareableOrganizations,
   updateOwnedActivity,

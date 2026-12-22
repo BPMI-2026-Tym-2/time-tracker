@@ -128,6 +128,8 @@ model Category {
 
 // Osobní štítek
 model PersonalTag {
+  categoryId     String?
+  detachedId     String?
   id             String   @id @default(uuid()) @map("_id")
   name           String
   normalizedName String
@@ -137,7 +139,7 @@ model PersonalTag {
   userId         String
   createdAt      DateTime @default(now())
 
-  @@unique([userId, normalizedName], map: "personalTag_userId_normalizedName_key")
+  @@unique([userId, categoryId, detachedId, normalizedName], map: "personalTag_category_name_key")
   @@index([userId])
   @@map("personalTag")
 }
@@ -149,11 +151,13 @@ model Tag {
   id             String       @id @default(uuid()) @map("_id")
   name           String
   normalizedName String
+  categoryId     String?
+  detachedId     String?
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   organizationId String
   createdAt      DateTime     @default(now())
 
-  @@unique([organizationId, normalizedName], map: "tag_organizationId_normalizedName_key")
+  @@unique([organizationId, categoryId, detachedId, normalizedName], map: "tag_category_name_key")
   @@index([organizationId])
   @@map("tag")
 }

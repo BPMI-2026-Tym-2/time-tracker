@@ -143,12 +143,21 @@ describe('Vytvoření a načtení kategorií (MongoDB)', () => {
       assert.equal(category.organizationId, null);
       assert.equal(category.color, appearance.color);
       assert.equal(category.icon, appearance.icon);
-      assert.deepEqual(
-        category.tags.map(({ id }) => id),
-        [...new Set(tagIds)],
-      );
+      const assigned = category.tags.map((tag) => tag.id);
+      assert.equal(assigned.length, new Set(tagIds).size);
+      for (const [index, id] of [...new Set(tagIds)].entries()) {
+        const original = await prisma.personalTag.findUniqueOrThrow({ where: { id } });
+        assert.equal(category.tags[index].name, original.name);
+        if (original.categoryId !== category.id) assert.notEqual(assigned[index], id);
+      }
       const stored = await prisma.category.findUniqueOrThrow({ where: { id: category.id } });
-      assert.deepEqual(stored.tagIds, [...new Set(tagIds)]);
+      assert.deepEqual(stored.tagIds, assigned);
+      assert.equal(
+        await prisma.category.count({
+          where: { id: { not: category.id }, tagIds: { hasSome: assigned } },
+        }),
+        0,
+      );
       assert.deepEqual(
         (await readCategories(owner)).find(({ id }) => id === category.id),
         category,

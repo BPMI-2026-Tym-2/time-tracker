@@ -54,9 +54,10 @@ Při smazání skupiny nebo uživatele se příslušná členství smažou autom
 
 ## Migrace unikátních názvů štítků
 
-Nové verze backendu používají unikátní indexy nad dvojicemi
-`personalTag(userId, normalizedName)` a `tag(organizationId, normalizedName)`.
-ID dokumentů se nemění. Vazby aktivit a kategorií dál používají původní ID.
+Každý štítek patří nejvýše jedné kategorii. Názvy se porovnávají v rámci
+uživatele nebo skupiny a kategorie. Samostatné štítky mohou zůstat bez
+kategorie. Pokud při odebrání z kategorie již existuje volný štítek stejného
+názvu, pole `detachedId` zachová obě ID a vazby na aktivity.
 Nová prázdná databáze získá indexy při startu backendu.
 
 Pro existující databázi nejdřív vytvořte zálohu a po dobu migrace zastavte
@@ -85,6 +86,23 @@ spusťte až po úspěšném dokončení. V produkčním kontejneru lze se stejn
 konfigurací spustit `node backend/dist/scripts/backfill-tag-names.js`
 s volitelným přepínačem `--apply`. Účet databáze použitý pro migraci a
 start backendu musí smět vytvářet indexy v obou kolekcích.
+
+### Převod vazeb kategorií a štítků na 1:N
+
+Po doplnění názvů a před spuštěním serveru ponechte zápisy zastavené.
+Se zálohou databáze a oprávněním měnit indexy spusťte nejdřív audit,
+potom převod a znovu audit (výsledek má být `copies: 0`).
+
+```sh
+npm run db:category-tags --workspace backend
+npm run db:category-tags --workspace backend -- --apply
+npm run db:category-tags --workspace backend
+```
+
+Nejstarší kategorie si ponechá původní ID štítku. Ostatní dostanou vlastní
+kopie. U aktivit se převedou pouze už vybrané štítky podle jejich kategorií.
+Převod nahradí původní indexy názvů, pracuje po kategoriích v transakcích
+a po přerušení jej lze opakovat. Při návratu ke staré verzi obnovte zálohu.
 
 ## Unikátní názvy kategorií ve skupině
 
