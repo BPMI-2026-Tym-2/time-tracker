@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useForm, useFormState, useWatch } from 'react-hook-form';
@@ -177,6 +177,11 @@ export function CreateGroupDialog({ trigger, onCreated }: CreateGroupDialogProps
   const [isOpen, setIsOpen] = useState(false);
   const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
+
+  // Next.js preserves the list state when it hides the page during navigation.
+  useLayoutEffect(() => {
+    return () => setIsRedirecting(false);
+  }, []);
 
   const {
     mutateAsync: submitCreateOrganization,
