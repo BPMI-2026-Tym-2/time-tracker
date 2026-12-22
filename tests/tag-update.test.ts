@@ -13,7 +13,8 @@ describe('Úprava štítku (MongoDB)', () => {
   const server = app.listen(0, '127.0.0.1');
   const groupId = randomUUID();
   const otherGroupId = randomUUID();
-  const groups = { organizationId: { in: [groupId, otherGroupId] } };
+  const organizationIds = [groupId, otherGroupId];
+  const groups = { organizationId: { in: organizationIds } };
   const personalPath = '/api/users/tags';
   const groupPath = `/api/organizations/${groupId}/tags`;
   const users: string[] = [];
@@ -85,7 +86,7 @@ describe('Úprava štítku (MongoDB)', () => {
       await prisma.tag.deleteMany({ where: groups });
       await prisma.personalTag.deleteMany({ where: owner });
       await prisma.member.deleteMany({ where: groups });
-      await prisma.organization.deleteMany({ where: { id: { in: [groupId, otherGroupId] } } });
+      await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
       await prisma.session.deleteMany({ where: owner });
       await prisma.account.deleteMany({ where: owner });
       await prisma.user.deleteMany({ where: { id: { in: users } } });
@@ -324,5 +325,77 @@ describe('Úprava štítku (MongoDB)', () => {
     assert.deepEqual(second.tags, first.tags);
     const duplicate = await request('POST', personalPath, member, { name: 'Společný štítek' });
     assert.equal(duplicate.status, 409);
+  });
+
+  // Skupina založená přes API zkopíruje vybrané osobní štítky do skupiny.
+  async function createGroupWithTags(tags: string[]) {
+    const response = await request('POST', '/api/organizations', member, {
+      name: 'Hory',
+      description: 'Skupina pro výlety',
+      categories: [],
+      tags,
+    });
+    assert.equal(response.status, 201);
+    const { id } = await response.json();
+    organizationIds.push(id);
+    return id as string;
+  }
+
+  async function groupDetail(id: string) {
+    const response = await request('GET', `/api/organizations/${id}`, member);
+    assert.equal(response.status, 200);
+    const { tags, tagColors } = await response.json();
+    return { tags, tagColors };
+  }
+
+  test('úprava osobního štítku se promítne do skupiny, kterou uživatel založil', async () => {
+    const tag = await create(personalPath, member, { name: 'Vrcholy', color: 'green' });
+    const id = await createGroupWithTags(['Vrcholy']);
+    // Jiný člen skupiny se stejně pojmenovaným osobním štítkem kopii nezmění.
+    await prisma.member.create({
+      data: { id: randomUUID(), userId: users[1], organizationId: id, createdAt: new Date() },
+    });
+    const foreign = await create(personalPath, outsider, { name: 'Vrcholy', color: 'green' });
+    const foreignUpdate = await request('PUT', `${personalPath}/${foreign.id}`, outsider, {
+      name: 'Cizí',
+      color: 'red',
+    });
+    assert.equal(foreignUpdate.status, 200);
+    assert.deepEqual(await groupDetail(id), {
+      tags: ['Vrcholy'],
+      tagColors: [{ name: 'Vrcholy', color: 'green' }],
+    });
+
+    const response = await request('PUT', `${personalPath}/${tag.id}`, member, {
+      name: 'Štíty',
+      description: 'Horské štíty',
+      color: 'blue',
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await groupDetail(id), {
+      tags: ['Štíty'],
+      tagColors: [{ name: 'Štíty', color: 'blue' }],
+    });
+    const copy = await prisma.tag.findFirstOrThrow({ where: { organizationId: id } });
+    assert.equal(copy.description, 'Horské štíty');
+    assert.equal(copy.normalizedName, 'štíty');
+  });
+
+  test('kolize názvu ve skupině odmítne celou úpravu osobního štítku', async () => {
+    const tag = await create(personalPath, member, { name: 'Skály', color: 'green' });
+    const id = await createGroupWithTags(['Skály']);
+    await create(`/api/organizations/${id}/tags`, member, { name: 'Útes', color: 'red' });
+
+    const response = await request('PUT', `${personalPath}/${tag.id}`, member, {
+      name: 'útes',
+      color: 'blue',
+    });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, 'Štítek s tímto názvem již existuje');
+    const saved = await prisma.personalTag.findUniqueOrThrow({ where: { id: tag.id } });
+    assert.equal(saved.name, 'Skály');
+    assert.equal(saved.color, 'green');
+    const { tags } = await groupDetail(id);
+    assert.deepEqual([...tags].sort(), ['Skály', 'Útes']);
   });
 });

@@ -121,9 +121,54 @@ export function insertTag(
     : db.tag.create({ data: { ...data, ...scope } });
 }
 
+// Skupinové kopie osobního štítku: štítky z inheritedTagIds se stejným názvem
+// ve skupinách, které uživatel založil (je jejich nejstarším členem).
+async function findInheritedCopyIds(
+  db: Prisma.TransactionClient,
+  userId: string,
+  normalizedName: string,
+) {
+  const memberships = await db.member.findMany({
+    where: { userId },
+    select: { organizationId: true },
+  });
+  const organizations = await db.organization.findMany({
+    where: { id: { in: memberships.map(({ organizationId }) => organizationId) } },
+    select: {
+      metadata: true,
+      members: {
+        select: { userId: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: 1,
+      },
+    },
+  });
+  const inheritedIds = organizations
+    .filter(({ members }) => members[0]?.userId === userId)
+    .flatMap(({ metadata }) => [...readInheritedTagIds(metadata)]);
+  if (!inheritedIds.length) return [];
+  const copies = await db.tag.findMany({
+    where: { id: { in: inheritedIds }, normalizedName },
+    select: { id: true },
+  });
+  return copies.map(({ id }) => id);
+}
+
 export function updateTagById(scope: TagScope, id: string, input: TagWriteInput) {
   const data = { ...input, description: input.description || null };
-  return 'userId' in scope
-    ? prisma.personalTag.update({ where: { id, userId: scope.userId }, data })
-    : prisma.tag.update({ where: { id, organizationId: scope.organizationId }, data });
+  if ('organizationId' in scope) {
+    return prisma.tag.update({ where: { id, organizationId: scope.organizationId }, data });
+  }
+  return prisma.$transaction(async (tx) => {
+    const { normalizedName } = await tx.personalTag.findUniqueOrThrow({
+      where: { id, userId: scope.userId },
+      select: { normalizedName: true },
+    });
+    const tag = await tx.personalTag.update({ where: { id, userId: scope.userId }, data });
+    // Kolize názvu ve skupině vyhodí P2002 a vrátí celou úpravu zpět.
+    for (const copyId of await findInheritedCopyIds(tx, scope.userId, normalizedName)) {
+      await tx.tag.update({ where: { id: copyId }, data });
+    }
+    return tag;
+  });
 }
