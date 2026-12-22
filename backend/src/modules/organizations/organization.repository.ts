@@ -161,6 +161,30 @@ async function findOrganizationDetailById(organizationId: string, userId: string
   };
 }
 
+function findMember(organizationId: string, memberId: string) {
+  return prisma.member.findFirst({
+    where: { id: memberId, organizationId },
+    select: { id: true, userId: true },
+  });
+}
+
+// Prohodí role owner ↔ member v jedné transakci. Vrátí null, pokud volající už není vlastník.
+function transferOwnership(organizationId: string, ownerUserId: string, memberId: string) {
+  return prisma.$transaction(async (tx) => {
+    const demoted = await tx.member.updateMany({
+      where: { organizationId, userId: ownerUserId, role: 'owner' },
+      data: { role: 'member' },
+    });
+    if (demoted.count === 0) return null;
+
+    return tx.member.update({
+      where: { id: memberId },
+      data: { role: 'owner' },
+      include: { user: { select: { id: true, name: true, surname: true, email: true } } },
+    });
+  });
+}
+
 function insertOrganizationTags(
   organizationId: string,
   tags: Prisma.TagCreateWithoutOrganizationInput[],
@@ -173,6 +197,8 @@ function insertOrganizationTags(
 
 const organizationRepository = {
   insertOrganizationTags,
+  findMember,
+  transferOwnership,
   findOrganizationById,
   findOrganizationDetailById,
   findOrganizationOwner,
