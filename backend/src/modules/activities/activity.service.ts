@@ -67,12 +67,11 @@ async function updateActivity(
     sharedOrganizationIds.length &&
       activityRepository.countShareableOrganizations(sharedOrganizationIds, userId),
   ]);
-  if (
-    categoryCount !== categoryIds.length ||
-    tagCount !== tagIds.length ||
-    organizationCount !== sharedOrganizationIds.length
-  ) {
+  if (categoryCount !== categoryIds.length || organizationCount !== sharedOrganizationIds.length) {
     throw new AppError(invalidActivityFieldMessage, 400);
+  }
+  if (tagCount !== tagIds.length) {
+    throw new AppError('Vybraný štítek již neexistuje nebo byl odstraněn.', 409);
   }
 
   const updated = await activityRepository.updateOwnedActivity(
