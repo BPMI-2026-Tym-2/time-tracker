@@ -11,13 +11,6 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { toUserProfile } from './user.mapper.js';
 import userRepository from './user.repository.js';
 
-export type UserService = {
-  getProfile: (userId: string) => Promise<UserProfile>;
-  updateProfile: (userId: string, data: UpdateProfileRequest) => Promise<UserProfile>;
-  changePassword: (headers: Headers, data: ChangePasswordRequest) => Promise<void>;
-  deleteUser: (requestingUser: RequestingUser, userId: string) => Promise<DeleteUserResponse>;
-};
-
 async function getProfile(userId: string): Promise<UserProfile> {
   const user = await userRepository.findUserById(userId);
 
@@ -38,17 +31,38 @@ async function updateProfile(userId: string, data: UpdateProfileRequest): Promis
   return toUserProfile(user);
 }
 
+// Stejný limit jako u HTTP endpointu Better Auth (3 pokusy za 10 s), zde podle účtu.
+const passwordChanges = new Map<string, { pending: boolean; attempts: number }>();
+
 async function changePassword(
+  userId: string,
   headers: Headers,
   { currentPassword, newPassword }: ChangePasswordRequest,
 ): Promise<void> {
+  const state = passwordChanges.get(userId) ?? { pending: false, attempts: 0 };
+  if (state.pending || state.attempts >= 3) {
+    throw new AppError('Zkuste změnu hesla znovu za chvíli.', 429);
+  }
+
+  state.pending = true;
+  state.attempts++;
+  passwordChanges.set(userId, state);
   try {
     await auth.api.changePassword({ headers, body: { currentPassword, newPassword } });
   } catch (error) {
-    if (isAPIError(error) && error.body?.code === 'INVALID_PASSWORD') {
+    if (!isAPIError(error)) throw error;
+    if (error.body?.code === 'INVALID_PASSWORD') {
       throw new AppError('Zadané heslo není správné.', 400);
     }
+    if (error.body?.code === 'CREDENTIAL_ACCOUNT_NOT_FOUND') {
+      throw new AppError('Tento účet nemá nastavené heslo.', 400);
+    }
     throw error;
+  } finally {
+    state.pending = false;
+    setTimeout(() => {
+      if (--state.attempts === 0) passwordChanges.delete(userId);
+    }, 10_000).unref();
   }
 }
 
@@ -80,11 +94,7 @@ async function deleteUser(
   };
 }
 
-const userService: UserService = {
-  getProfile,
-  updateProfile,
-  changePassword,
-  deleteUser,
-};
+const userService = { getProfile, updateProfile, changePassword, deleteUser };
 
+export type UserService = typeof userService;
 export default userService;

@@ -1,18 +1,11 @@
 import type { Request, Response } from 'express';
 import { fromNodeHeaders } from 'better-auth/node';
-import { changePasswordSchema, userSchema } from '@time-tracker/shared';
+import { changePasswordResponse, changePasswordSchema, userSchema } from '@time-tracker/shared';
 import type { RequestingUser } from '../../shared/auth/types.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { sendData } from '../../shared/http/response.js';
 import { auth } from '../../config/auth.js';
 import userService from './user.service.js';
-
-export type UserController = {
-  getProfile: (request: Request, response: Response) => Promise<void>;
-  updateProfile: (request: Request, response: Response) => Promise<void>;
-  changePassword: (request: Request, response: Response) => Promise<void>;
-  deleteUser: (request: Request, response: Response) => Promise<void>;
-};
 
 function requireRequestUser(request: Request): RequestingUser {
   if (!request.user) {
@@ -36,9 +29,10 @@ async function updateProfile(request: Request, response: Response): Promise<void
 }
 
 async function changePassword(request: Request, response: Response): Promise<void> {
+  const user = requireRequestUser(request);
   const body = changePasswordSchema.parse(request.body);
-  await userService.changePassword(fromNodeHeaders(request.headers), body);
-  sendData(response, { message: 'Heslo bylo úspěšně změněno.' });
+  await userService.changePassword(user.id, fromNodeHeaders(request.headers), body);
+  sendData(response, changePasswordResponse.parse({ message: 'Heslo bylo úspěšně změněno.' }));
 }
 
 async function deleteUser(request: Request, response: Response) {
@@ -70,11 +64,7 @@ async function deleteUser(request: Request, response: Response) {
   sendData(response, userSchema.deleteResponse.parse(result));
 }
 
-const userController: UserController = {
-  getProfile,
-  updateProfile,
-  changePassword,
-  deleteUser,
-};
+const userController = { getProfile, updateProfile, changePassword, deleteUser };
 
+export type UserController = typeof userController;
 export default userController;

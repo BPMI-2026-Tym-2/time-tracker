@@ -8,6 +8,12 @@ import { AppError } from './app-error.js';
 // Jediné místo, kde se mapují chyby na HTTP odpovědi. Pravidla jsou popsaná
 // v docs/backend/errors.md.
 export const errorHandler: ErrorRequestHandler = (error, _request, response, _next) => {
+  // Chyba parseru obsahuje původní tělo požadavku včetně případných hesel.
+  if (error?.type === 'entity.parse.failed') {
+    response.status(400).json({ error: 'Neplatný formát JSON.' });
+    return;
+  }
+
   // Vlastní chyby s explicitním statusem (401, 403, 404, ...)
   if (error instanceof AppError) {
     response.status(error.statusCode).json({
