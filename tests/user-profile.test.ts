@@ -9,7 +9,7 @@ import { app } from '../backend/src/app.js';
 import { auth } from '../backend/src/config/auth.js';
 import { prisma } from '../backend/src/db/prisma.js';
 
-type TestUser = { id: string; email: string; cookie: string };
+type TestUser = { id: string; email: string; password: string; cookie: string };
 
 function sessionCookie(response: Response): string {
   const cookie = response.headers
@@ -20,12 +20,17 @@ function sessionCookie(response: Response): string {
   return cookie;
 }
 
-const password = 'Puvodni1!';
-const passwordChange = {
-  currentPassword: password,
-  newPassword: 'NoveHeslo1!',
-  confirmPassword: 'NoveHeslo1!',
-};
+async function signUp(name: string, surname: string): Promise<TestUser> {
+  const email = `user-profile-${randomUUID()}@example.com`;
+  const password = `Test1!${randomUUID()}`;
+  const response = await auth.api.signUpEmail({
+    body: { name, surname, email, password },
+    asResponse: true,
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  return { id: body.user.id, email, password, cookie: sessionCookie(response) };
+}
 
 describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurrency: false }, () => {
   let server: Server;
@@ -33,18 +38,33 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
   let user: TestUser;
 
   const getProfile = (cookie?: string) =>
-    fetch(`${baseURL}/api/users/profile`, { headers: cookie ? { cookie } : undefined });
+    fetch(`${baseURL}/api/users/profile`, {
+      method: 'GET',
+      headers: cookie ? { cookie } : undefined,
+    });
 
-  const put = (path: string, body: unknown, cookie?: string) =>
-    fetch(`${baseURL}/api/users/${path}`, {
+  const updateProfile = (body: unknown, cookie?: string) =>
+    fetch(`${baseURL}/api/users/profile`, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      headers: {
+        'content-type': 'application/json',
+        ...(cookie ? { cookie } : {}),
+      },
       body: JSON.stringify(body),
     });
 
-  const updateProfile = (body: unknown, cookie?: string) => put('profile', body, cookie);
-  const changePassword = (fields: Record<string, string> = {}) =>
-    put('password', { ...passwordChange, ...fields }, user.cookie);
+  const newPassword = 'NoveHeslo1!';
+  const changePassword = (fields: Record<string, string> = {}, cookie = user.cookie) =>
+    fetch(`${baseURL}/api/users/password`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({
+        currentPassword: user.password,
+        newPassword,
+        confirmPassword: newPassword,
+        ...fields,
+      }),
+    });
 
   const signIn = (password: string) =>
     auth.api.signInEmail({ body: { email: user.email, password }, asResponse: true });
@@ -56,13 +76,7 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
   });
 
   beforeEach(async () => {
-    const email = `user-profile-${randomUUID()}@example.com`;
-    const response = await auth.api.signUpEmail({
-      body: { name: 'Jan', surname: 'Novák', email, password },
-      asResponse: true,
-    });
-    assert.equal(response.status, 200);
-    user = { id: (await response.json()).user.id, email, cookie: sessionCookie(response) };
+    user = await signUp('Jan', 'Novák');
   });
 
   afterEach(async () => {
@@ -84,12 +98,12 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
     assert.deepEqual(await wrong.json(), { error: 'Zadané heslo není správné.' });
     const results = await Promise.all([changePassword(), changePassword()]);
     assert.deepEqual(results.map((r) => r.status).sort(), [200, 429]);
-    assert.equal((await signIn(password)).status, 401);
-    assert.equal((await signIn(passwordChange.newPassword)).status, 200);
+    assert.equal((await signIn(user.password)).status, 401);
+    assert.equal((await signIn(newPassword)).status, 200);
   });
 
   test('při neplatném zadání zachová původní heslo', async () => {
-    assert.equal((await put('password', passwordChange)).status, 401);
+    assert.equal((await changePassword({}, '')).status, 401);
     const mismatch = await changePassword({ confirmPassword: 'JineHeslo1!' });
     assert.equal(mismatch.status, 400);
     assert.deepEqual((await mismatch.json()).details[0].path, ['confirmPassword']);
@@ -98,7 +112,7 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
       400,
     );
     assert.equal((await changePassword({ userId: randomUUID() })).status, 400);
-    assert.equal((await signIn(password)).status, 200);
+    assert.equal((await signIn(user.password)).status, 200);
   });
 
   test('účet bez hesla dostane srozumitelnou chybu a čtvrtý pokus je omezen', async () => {

@@ -5,15 +5,14 @@ import { PROFILE_NAME_MAX_LENGTH } from './user.schema.js';
 // jedno malé písmeno, jedna číslice a jeden speciální znak (cokoli, co není písmeno ani číslice).
 const passwordRegex = /^(?=.*\p{Lu})(?=.*\p{Ll})(?=.*\d)(?=.*[^\p{L}\p{N}\s])\S{8,}$/u;
 
-const passwordRules = z
+export const passwordSchema = z
   .string()
+  .trim()
   .min(8, { message: 'Heslo musí mít alespoň 8 znaků' })
   .regex(passwordRegex, {
     message:
       'Heslo musí obsahovat alespoň jedno velké písmeno, jedno malé písmeno, jednu číslici a jeden speciální znak. Mezery nejsou povoleny.',
   });
-
-export const passwordSchema = z.string().trim().pipe(passwordRules);
 
 // Pole odesílaná na backend při registraci (bez potvrzení hesla).
 // Používá je auth.service v before hooku Better Auth, aby se pravidla nedala obejít přímým voláním API.
@@ -61,7 +60,7 @@ export type RegisterFieldsSchema = z.infer<typeof registerFieldsSchema>;
 export const changePasswordSchema = z
   .strictObject({
     currentPassword: z.string().min(1, 'Současné heslo je povinné.'),
-    newPassword: passwordRules,
+    newPassword: z.string().regex(/^\S*$/, 'Mezery nejsou povoleny.').pipe(passwordSchema),
     confirmPassword: z.string(),
   })
   .refine((data) => data.newPassword === data.confirmPassword, {
