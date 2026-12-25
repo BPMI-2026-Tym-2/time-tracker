@@ -18,9 +18,10 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ChangePasswordDialog } from '@/components/features/account/change-password-dialog';
 import { authClient } from '@/lib/auth-client';
 import { getProfile, saveProfile } from '@/lib/api/profile';
-import { ShieldAlert, UserRound } from 'lucide-react';
+import { KeyRound, ShieldAlert, UserRound } from 'lucide-react';
 import {
   PROFILE_IMAGE_MAX_LENGTH,
   PROFILE_NAME_MAX_LENGTH,
@@ -153,6 +154,7 @@ function AccountProfile({
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [emailWarning, setEmailWarning] = useState(false);
   const [fieldMessages, setFieldMessages] = useState<Partial<Record<NameField, string>>>({});
   const [photo, setPhoto] = useState<string>();
@@ -177,6 +179,7 @@ function AccountProfile({
 
   function cancel() {
     setConfirmCancel(false);
+    setChangePasswordOpen(false);
     setEmailWarning(false);
     setFieldMessages({});
     setPhoto(undefined);
@@ -324,6 +327,20 @@ function AccountProfile({
               )}
             </div>
           ))}
+          {editing && (
+            <div className="pt-1">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                disabled={busy}
+                onClick={() => setChangePasswordOpen(true)}
+                className="font-figtree inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-[#D8CBB5] bg-[#F9F7F1] px-4 text-sm font-semibold text-[#1C3123] transition-colors hover:bg-[#ECDFCA] focus-visible:ring-2 focus-visible:ring-[#50775D] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+              >
+                <KeyRound className="size-4" aria-hidden="true" />
+                Změnit heslo
+              </button>
+            </div>
+          )}
           {error && (
             <p role="alert" className="text-destructive text-sm">
               {error}
@@ -376,6 +393,7 @@ function AccountProfile({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <ChangePasswordDialog open={changePasswordOpen} onOpenChange={setChangePasswordOpen} />
     </main>
   );
 }
