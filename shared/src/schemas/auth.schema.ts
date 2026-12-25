@@ -64,7 +64,7 @@ export const changePasswordSchema = z
     confirmPassword: z.string(),
   })
   .refine((data) => data.newPassword === data.confirmPassword, {
-    message: 'Nová hesla se neshodují.',
+    message: 'Vámi nově zadaná hesla se neshodují.',
     path: ['confirmPassword'],
   });
 

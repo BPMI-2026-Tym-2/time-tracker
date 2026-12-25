@@ -59,7 +59,7 @@ async function changePassword(
   } catch (error) {
     if (!isAPIError(error)) throw error;
     if (error.body?.code === 'INVALID_PASSWORD') {
-      throw new AppError('Zadané heslo není správné.', 400);
+      throw new AppError('Vámi uvedené současné heslo je nesprávné.', 400);
     }
     if (error.body?.code === 'CREDENTIAL_ACCOUNT_NOT_FOUND') {
       throw new AppError('Tento účet nemá nastavené heslo.', 400);

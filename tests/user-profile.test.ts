@@ -95,7 +95,7 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
   test('po opravě současného hesla uspěje jen jedna ze souběžných změn', async () => {
     const wrong = await changePassword({ currentPassword: 'Spatne1!' });
     assert.equal(wrong.status, 400);
-    assert.deepEqual(await wrong.json(), { error: 'Zadané heslo není správné.' });
+    assert.deepEqual(await wrong.json(), { error: 'Vámi uvedené současné heslo je nesprávné.' });
     const results = await Promise.all([changePassword(), changePassword()]);
     assert.deepEqual(results.map((r) => r.status).sort(), [200, 429]);
     assert.equal((await signIn(user.password)).status, 401);
@@ -106,7 +106,9 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
     assert.equal((await changePassword({}, '')).status, 401);
     const mismatch = await changePassword({ confirmPassword: 'JineHeslo1!' });
     assert.equal(mismatch.status, 400);
-    assert.deepEqual((await mismatch.json()).details[0].path, ['confirmPassword']);
+    const [issue] = (await mismatch.json()).details;
+    assert.deepEqual(issue.path, ['confirmPassword']);
+    assert.equal(issue.message, 'Vámi nově zadaná hesla se neshodují.');
     assert.equal(
       (await changePassword({ newPassword: 'abcdefgh', confirmPassword: 'abcdefgh' })).status,
       400,
