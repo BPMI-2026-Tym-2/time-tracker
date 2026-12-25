@@ -1,4 +1,11 @@
-import type { DeleteUserResponse, UpdateProfileRequest, UserProfile } from '@time-tracker/shared';
+import { isAPIError } from 'better-auth/api';
+import { auth } from '../../config/auth.js';
+import type {
+  ChangePasswordRequest,
+  DeleteUserResponse,
+  UpdateProfileRequest,
+  UserProfile,
+} from '@time-tracker/shared';
 import type { RequestingUser } from '../../shared/auth/types.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { toUserProfile } from './user.mapper.js';
@@ -7,6 +14,7 @@ import userRepository from './user.repository.js';
 export type UserService = {
   getProfile: (userId: string) => Promise<UserProfile>;
   updateProfile: (userId: string, data: UpdateProfileRequest) => Promise<UserProfile>;
+  changePassword: (headers: Headers, data: ChangePasswordRequest) => Promise<void>;
   deleteUser: (requestingUser: RequestingUser, userId: string) => Promise<DeleteUserResponse>;
 };
 
@@ -28,6 +36,20 @@ async function updateProfile(userId: string, data: UpdateProfileRequest): Promis
   }
 
   return toUserProfile(user);
+}
+
+async function changePassword(
+  headers: Headers,
+  { currentPassword, newPassword }: ChangePasswordRequest,
+): Promise<void> {
+  try {
+    await auth.api.changePassword({ headers, body: { currentPassword, newPassword } });
+  } catch (error) {
+    if (isAPIError(error) && error.body?.code === 'INVALID_PASSWORD') {
+      throw new AppError('Zadané heslo není správné.', 400);
+    }
+    throw error;
+  }
 }
 
 // odstranit muze sam uživatel, cizí účet jen super admin
@@ -61,6 +83,7 @@ async function deleteUser(
 const userService: UserService = {
   getProfile,
   updateProfile,
+  changePassword,
   deleteUser,
 };
 

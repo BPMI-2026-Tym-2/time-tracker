@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
-import { userSchema } from '@time-tracker/shared';
+import { fromNodeHeaders } from 'better-auth/node';
+import { changePasswordSchema, userSchema } from '@time-tracker/shared';
 import type { RequestingUser } from '../../shared/auth/types.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { sendData } from '../../shared/http/response.js';
@@ -9,6 +10,7 @@ import userService from './user.service.js';
 export type UserController = {
   getProfile: (request: Request, response: Response) => Promise<void>;
   updateProfile: (request: Request, response: Response) => Promise<void>;
+  changePassword: (request: Request, response: Response) => Promise<void>;
   deleteUser: (request: Request, response: Response) => Promise<void>;
 };
 
@@ -31,6 +33,12 @@ async function updateProfile(request: Request, response: Response): Promise<void
   const body = userSchema.updateProfileRequest.parse(request.body);
   const profile = await userService.updateProfile(user.id, body);
   sendData(response, userSchema.profileResponse.parse(profile));
+}
+
+async function changePassword(request: Request, response: Response): Promise<void> {
+  const body = changePasswordSchema.parse(request.body);
+  await userService.changePassword(fromNodeHeaders(request.headers), body);
+  sendData(response, { message: 'Heslo bylo úspěšně změněno.' });
 }
 
 async function deleteUser(request: Request, response: Response) {
@@ -65,6 +73,7 @@ async function deleteUser(request: Request, response: Response) {
 const userController: UserController = {
   getProfile,
   updateProfile,
+  changePassword,
   deleteUser,
 };
 

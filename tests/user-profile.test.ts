@@ -9,7 +9,7 @@ import { app } from '../backend/src/app.js';
 import { auth } from '../backend/src/config/auth.js';
 import { prisma } from '../backend/src/db/prisma.js';
 
-type TestUser = { id: string; email: string; cookie: string };
+type TestUser = { id: string; email: string; password: string; cookie: string };
 
 function sessionCookie(response: Response): string {
   const cookie = response.headers
@@ -22,13 +22,14 @@ function sessionCookie(response: Response): string {
 
 async function signUp(name: string, surname: string): Promise<TestUser> {
   const email = `user-profile-${randomUUID()}@example.com`;
+  const password = `Test1!${randomUUID()}`;
   const response = await auth.api.signUpEmail({
-    body: { name, surname, email, password: `Test1!${randomUUID()}` },
+    body: { name, surname, email, password },
     asResponse: true,
   });
   assert.equal(response.status, 200);
   const body = await response.json();
-  return { id: body.user.id, email, cookie: sessionCookie(response) };
+  return { id: body.user.id, email, password, cookie: sessionCookie(response) };
 }
 
 describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurrency: false }, () => {
@@ -52,6 +53,16 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
       body: JSON.stringify(body),
     });
 
+  const changePassword = (body: unknown, cookie?: string) =>
+    fetch(`${baseURL}/api/users/password`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+
+  const signIn = (password: string) =>
+    auth.api.signInEmail({ body: { email: user.email, password }, asResponse: true });
+
   before(async () => {
     server = app.listen(0, '127.0.0.1');
     if (!server.listening) await once(server, 'listening');
@@ -73,6 +84,48 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
       server.close((error) => (error ? reject(error) : resolve())),
     );
     await prisma.$disconnect();
+  });
+
+  test('změní heslo a umožní přihlášení pouze novým heslem', async () => {
+    const newPassword = 'NoveHeslo1!';
+    const response = await changePassword(
+      { currentPassword: user.password, newPassword, confirmPassword: newPassword },
+      user.cookie,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { message: 'Heslo bylo úspěšně změněno.' });
+    assert.equal((await signIn(user.password)).status, 401);
+    assert.equal((await signIn(newPassword)).status, 200);
+  });
+
+  test('odmítne chybné současné heslo a zachová původní heslo', async () => {
+    const response = await changePassword(
+      { currentPassword: 'Spatne1!', newPassword: 'NoveHeslo1!', confirmPassword: 'NoveHeslo1!' },
+      user.cookie,
+    );
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: 'Zadané heslo není správné.' });
+    assert.equal((await signIn(user.password)).status, 200);
+  });
+
+  test('odmítne neshodu hesel, slabé heslo i pokus o výběr jiného účtu', async () => {
+    const body = {
+      currentPassword: user.password,
+      newPassword: 'NoveHeslo1!',
+      confirmPassword: 'NoveHeslo1!',
+    };
+    assert.equal((await changePassword(body)).status, 401);
+    const mismatch = await changePassword({ ...body, confirmPassword: 'JineHeslo1!' }, user.cookie);
+    assert.equal(mismatch.status, 400);
+    assert.deepEqual((await mismatch.json()).details[0].path, ['confirmPassword']);
+    for (const invalid of [
+      { ...body, newPassword: 'abcdefgh', confirmPassword: 'abcdefgh' },
+      { ...body, userId: randomUUID() },
+      { ...body, confirmPassword: undefined },
+    ]) {
+      assert.equal((await changePassword(invalid, user.cookie)).status, 400);
+    }
+    assert.equal((await signIn(user.password)).status, 200);
   });
 
   test('GET /api/users/profile vrátí profil přihlášeného uživatele ve sjednoceném formátu', async () => {

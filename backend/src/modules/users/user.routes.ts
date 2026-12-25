@@ -15,6 +15,7 @@ userRouter.delete('/tags/:tagId', asyncHandler(removePersonalTag));
 
 userRouter.get('/profile', asyncHandler(userController.getProfile));
 userRouter.put('/profile', asyncHandler(userController.updateProfile));
+userRouter.put('/password', asyncHandler(userController.changePassword));
 userRouter.get('/activities', asyncHandler(activityController.listPersonal));
 userRouter.post('/activities', asyncHandler(activityController.createPersonal));
 userRouter.get('/activities/:activityId', asyncHandler(activityController.getDetail));
