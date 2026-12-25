@@ -7,6 +7,13 @@ import { sendData } from '../../shared/http/response.js';
 import { auth } from '../../config/auth.js';
 import userService from './user.service.js';
 
+export type UserController = {
+  getProfile: (request: Request, response: Response) => Promise<void>;
+  updateProfile: (request: Request, response: Response) => Promise<void>;
+  changePassword: (request: Request, response: Response) => Promise<void>;
+  deleteUser: (request: Request, response: Response) => Promise<void>;
+};
+
 function requireRequestUser(request: Request): RequestingUser {
   if (!request.user) {
     throw new AppError('Platnost přihlášení vypršela. Přihlaste se prosím znovu', 401);
@@ -64,7 +71,11 @@ async function deleteUser(request: Request, response: Response) {
   sendData(response, userSchema.deleteResponse.parse(result));
 }
 
-const userController = { getProfile, updateProfile, changePassword, deleteUser };
+const userController: UserController = {
+  getProfile,
+  updateProfile,
+  changePassword,
+  deleteUser,
+};
 
-export type UserController = typeof userController;
 export default userController;
