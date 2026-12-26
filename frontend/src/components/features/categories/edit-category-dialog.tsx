@@ -27,6 +27,7 @@ import { RequiredMark } from '@/lib/form-styles';
 import { listTags } from '@/lib/api/tags';
 import {
   categoryUpdateError,
+  listCategories,
   updateCategory,
   type EditableCategoryResponse,
 } from '@/lib/api/categories';
@@ -60,6 +61,20 @@ export function EditCategoryDialog({
     queryKey: ['tags', userId, tagScopeId],
     queryFn: ({ signal }) => listTags(tagScopeId, signal),
   });
+  const categories = useQuery({
+    queryKey: ['categories', userId],
+    queryFn: ({ signal }) => listCategories(signal),
+  });
+  const assignedElsewhere = new Set(
+    (categories.data?.items ?? [])
+      .filter((item) => item.id !== category.id && item.organizationId === category.organizationId)
+      .flatMap((item) => item.tags.map(({ id }) => id)),
+  );
+  const pickerTags = categories.data
+    ? (tags.data?.items ?? []).filter(
+        (tag) => !assignedElsewhere.has(tag.id) || category.tags.some(({ id }) => id === tag.id),
+      )
+    : category.tags;
   const knownTags = new Map([
     ...category.tags.map((tag) => [tag.id, tag] as const),
     ...(tags.data?.items ?? []).map((tag) => [tag.id, tag] as const),
@@ -248,7 +263,7 @@ export function EditCategoryDialog({
                       variant="outline"
                       className="h-auto min-h-10 w-full justify-start rounded-xl py-2 text-left font-normal"
                       aria-expanded={tagPickerOpen}
-                      disabled={tags.isError}
+                      disabled={tags.isError || categories.isError}
                     />
                   }
                 >
@@ -262,29 +277,47 @@ export function EditCategoryDialog({
                   align="start"
                   className="max-h-72 w-(--anchor-width) overflow-y-auto p-2"
                 >
-                  {tags.isPending ? (
+                  {tags.isPending || categories.isPending ? (
                     <p role="status" className="text-muted-foreground px-2 py-3">
-                      Načítám tagy…
+                      Načítám dostupné štítky…
                     </p>
-                  ) : tags.isError ? (
+                  ) : tags.isError || categories.isError ? (
                     <div className="space-y-2 p-2">
                       <p role="alert" className="text-destructive text-sm">
-                        Tagy se nepodařilo načíst.
+                        Dostupné štítky se nepodařilo načíst.
                       </p>
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => void tags.refetch()}
+                        onClick={() => {
+                          if (tags.isError) void tags.refetch();
+                          if (categories.isError) void categories.refetch();
+                        }}
                       >
                         Zkusit znovu
                       </Button>
+                      {pickerTags.length > 0 && (
+                        <ul className="space-y-1">
+                          {pickerTags.map((tag) => (
+                            <li key={tag.id}>
+                              <label className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2">
+                                <Checkbox
+                                  checked={selectedTagIds.includes(tag.id)}
+                                  onCheckedChange={(checked) => toggleTag(tag.id, checked)}
+                                />
+                                <span className="min-w-0 flex-1 wrap-break-word">{tag.name}</span>
+                              </label>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                  ) : tags.data.items.length === 0 ? (
+                  ) : pickerTags.length === 0 ? (
                     <p className="text-muted-foreground px-2 py-3">Nejsou dostupné žádné tagy.</p>
                   ) : (
                     <ul className="space-y-1">
-                      {tags.data.items.map((tag) => (
+                      {pickerTags.map((tag) => (
                         <li key={tag.id}>
                           <label className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2">
                             <Checkbox
@@ -299,10 +332,17 @@ export function EditCategoryDialog({
                   )}
                 </PopoverContent>
               </Popover>
-              {tags.isError && (
+              {(tags.isError || categories.isError) && (
                 <p role="alert" className="text-destructive text-sm">
-                  Tagy se nepodařilo načíst.{' '}
-                  <Button type="button" variant="link" onClick={() => void tags.refetch()}>
+                  Dostupné štítky se nepodařilo načíst.{' '}
+                  <Button
+                    type="button"
+                    variant="link"
+                    onClick={() => {
+                      if (tags.isError) void tags.refetch();
+                      if (categories.isError) void categories.refetch();
+                    }}
+                  >
                     Zkusit znovu
                   </Button>
                 </p>
