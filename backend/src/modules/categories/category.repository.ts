@@ -66,6 +66,21 @@ export async function findCategoryAccess(tx: Prisma.TransactionClient, userId: s
   return membership ? { category, membership } : null;
 }
 
+export function findCategoryUsingTags(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  organizationId: string | null,
+  tagIds: string[],
+) {
+  return tx.category.findFirst({
+    where: {
+      ...(organizationId ? { organizationId } : { userId, ...personalScope }),
+      tagIds: { hasSome: tagIds },
+    },
+    select: { id: true },
+  });
+}
+
 export function updateCategoryById(
   tx: Prisma.TransactionClient,
   id: string,

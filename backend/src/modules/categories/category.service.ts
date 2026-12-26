@@ -16,6 +16,7 @@ import { findScopedTagsByIds } from '../tags/tag.repository.js';
 import {
   findCategories,
   findCategoryAccess,
+  findCategoryUsingTags,
   insertCategory,
   removeShadowedCategoryName,
   updateCategoryById,
@@ -124,6 +125,14 @@ export async function updateCategory(userId: string, id: string, input: UpdateCa
         const tags = await findScopedTagsByIds(tx, userId, category.organizationId, ids);
         if (tagIds !== undefined && tags.length !== ids.length) {
           throw new AppError('Některé štítky nejsou v tomto rozsahu dostupné.', 400);
+        }
+
+        const added = ids.filter((tagId) => !category.tagIds.includes(tagId));
+        if (
+          added.length &&
+          (await findCategoryUsingTags(tx, userId, category.organizationId, added))
+        ) {
+          throw new AppError('Vybraný štítek je již přiřazen k jiné kategorii.', 409);
         }
 
         const updated = await updateCategoryById(tx, id, {

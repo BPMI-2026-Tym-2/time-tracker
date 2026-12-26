@@ -70,11 +70,10 @@ export function EditCategoryDialog({
       .filter((item) => item.id !== category.id && item.organizationId === category.organizationId)
       .flatMap((item) => item.tags.map(({ id }) => id)),
   );
-  const pickerTags = categories.data
-    ? (tags.data?.items ?? []).filter(
-        (tag) => !assignedElsewhere.has(tag.id) || category.tags.some(({ id }) => id === tag.id),
-      )
-    : category.tags;
+  const pickerTags = (tags.data?.items ?? []).filter(
+    (tag) => !assignedElsewhere.has(tag.id) || selectedTagIds.includes(tag.id),
+  );
+  const pickerError = tags.isError || categories.isError;
   const knownTags = new Map([
     ...category.tags.map((tag) => [tag.id, tag] as const),
     ...(tags.data?.items ?? []).map((tag) => [tag.id, tag] as const),
@@ -254,7 +253,7 @@ export function EditCategoryDialog({
                 <Tag aria-hidden="true" className="size-4" />
                 Přiřazené tagy
               </Label>
-              <Popover open={tagPickerOpen} onOpenChange={setTagPickerOpen}>
+              <Popover open={!pickerError && tagPickerOpen} onOpenChange={setTagPickerOpen}>
                 <PopoverTrigger
                   render={
                     <Button
@@ -263,7 +262,7 @@ export function EditCategoryDialog({
                       variant="outline"
                       className="h-auto min-h-10 w-full justify-start rounded-xl py-2 text-left font-normal"
                       aria-expanded={tagPickerOpen}
-                      disabled={tags.isError || categories.isError}
+                      disabled={pickerError}
                     />
                   }
                 >
@@ -281,38 +280,6 @@ export function EditCategoryDialog({
                     <p role="status" className="text-muted-foreground px-2 py-3">
                       Načítám dostupné štítky…
                     </p>
-                  ) : tags.isError || categories.isError ? (
-                    <div className="space-y-2 p-2">
-                      <p role="alert" className="text-destructive text-sm">
-                        Dostupné štítky se nepodařilo načíst.
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          if (tags.isError) void tags.refetch();
-                          if (categories.isError) void categories.refetch();
-                        }}
-                      >
-                        Zkusit znovu
-                      </Button>
-                      {pickerTags.length > 0 && (
-                        <ul className="space-y-1">
-                          {pickerTags.map((tag) => (
-                            <li key={tag.id}>
-                              <label className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2">
-                                <Checkbox
-                                  checked={selectedTagIds.includes(tag.id)}
-                                  onCheckedChange={(checked) => toggleTag(tag.id, checked)}
-                                />
-                                <span className="min-w-0 flex-1 wrap-break-word">{tag.name}</span>
-                              </label>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
                   ) : pickerTags.length === 0 ? (
                     <p className="text-muted-foreground px-2 py-3">Nejsou dostupné žádné tagy.</p>
                   ) : (
@@ -332,7 +299,7 @@ export function EditCategoryDialog({
                   )}
                 </PopoverContent>
               </Popover>
-              {(tags.isError || categories.isError) && (
+              {pickerError && (
                 <p role="alert" className="text-destructive text-sm">
                   Dostupné štítky se nepodařilo načíst.{' '}
                   <Button
