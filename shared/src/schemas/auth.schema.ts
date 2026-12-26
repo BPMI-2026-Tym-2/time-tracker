@@ -56,3 +56,18 @@ export const loginSchema = z.object({
 export type LoginSchema = z.infer<typeof loginSchema>;
 export type RegisterSchema = z.infer<typeof registerSchema>;
 export type RegisterFieldsSchema = z.infer<typeof registerFieldsSchema>;
+
+export const changePasswordSchema = z
+  .strictObject({
+    currentPassword: z.string().min(1, 'Současné heslo je povinné.'),
+    newPassword: z.string().regex(/^\S*$/, 'Mezery nejsou povoleny.').pipe(passwordSchema),
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'Vámi nově zadaná hesla se neshodují.',
+    path: ['confirmPassword'],
+  });
+
+export const changePasswordResponse = z.object({ message: z.string() });
+
+export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;
