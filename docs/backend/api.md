@@ -45,7 +45,9 @@ aktualizovaný detail.
 - Odebráním skupiny ze sdílení se odstraní i její uložené zprávy.
 
 Při neplatné hodnotě API vrací `400` s tělem `{"error":"Špatně vyplněné pole."}`
-a hodnoty z požadavku se neuloží.
+a hodnoty z požadavku se neuloží. Pokud některý štítek z `tagIds` neexistuje nebo
+nepatří do záznamníku aktivity, vrací API `409` s tělem
+`{"error":"Vybraný štítek již neexistuje nebo byl odstraněn."}` a také nic neuloží.
 
 Stejné cesty přijímají `DELETE` pro trvalé odstranění vlastní aktivity (včetně
 jejího zobrazení ve všech skupinách, ve kterých byla sdílena). Odpověď je `204`.

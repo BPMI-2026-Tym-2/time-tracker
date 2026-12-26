@@ -88,7 +88,7 @@ describe('Organization deletion (HTTP + Better Auth + MongoDB replica set)', () 
           name,
           surname: 'Delete test',
           email: `${name.toLowerCase()}-${runId}@example.com`,
-          password: `test-password-${runId}`,
+          password: `Test1!-password-${runId}`,
         },
         returnHeaders: true,
       });
@@ -153,7 +153,7 @@ describe('Organization deletion (HTTP + Better Auth + MongoDB replica set)', () 
       );
     }
 
-    assert.equal((await remove(id, users[0].cookie)).status, 400);
+    assert.equal((await remove(id, users[0].cookie)).status, 403);
   });
 
   test('unauthenticated request returns 401 without deleting data', async () => {
@@ -171,13 +171,13 @@ describe('Organization deletion (HTTP + Better Auth + MongoDB replica set)', () 
   test('outsider and global admin cannot delete an organization they do not own', async () => {
     const id = await createOrganization();
     for (const user of users.slice(2)) {
-      assert.equal((await remove(id, user.cookie)).status, 400);
+      assert.equal((await remove(id, user.cookie)).status, 403);
       await assertIntact(id);
     }
   });
 
   test('nonexistent organization is rejected', async () => {
-    assert.equal((await remove(randomUUID(), users[0].cookie)).status, 400);
+    assert.equal((await remove(randomUUID(), users[0].cookie)).status, 403);
   });
 
   test('database failure rolls back membership and invitation deletion and permits retry', async (t) => {

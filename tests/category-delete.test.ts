@@ -43,7 +43,7 @@ describe('Odstranění kategorie (MongoDB)', () => {
 
   async function createCategory(cookie: string, organizationId?: string) {
     const response = await request('POST', '/api/categories', cookie, {
-      name: 'Sport',
+      name: `Sport ${randomUUID()}`,
       color: 'green',
       icon: 'ball',
       ...(organizationId && { organizationId }),

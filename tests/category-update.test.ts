@@ -180,6 +180,13 @@ describe('Úprava kategorie (MongoDB)', () => {
     }
   });
 
+  test('odmítne přiřazení štítku, který už používá jiná kategorie ve skupině', async () => {
+    const before = await stored(sportId);
+    const response = await request(`${path}/${sportId}`, owner, { tagIds: [a, c] });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await stored(sportId), before);
+  });
+
   test('načte formulář a dostupné štítky bez zápisu, uloží úpravu a promítne ji do dalších čtení', async () => {
     const before = await stored(schoolId);
     const form = await category(schoolId);
@@ -334,8 +341,12 @@ describe('Úprava kategorie (MongoDB)', () => {
       ),
     );
     const results = await Promise.all(
-      ids.map((id) =>
-        request(`${path}/${id}`, owner, { name: 'Souběh', description: 'Uloženo', tagIds: [a] }),
+      ids.map((id, index) =>
+        request(`${path}/${id}`, owner, {
+          name: 'Souběh',
+          description: 'Uloženo',
+          tagIds: [index === 0 ? b : c],
+        }),
       ),
     );
     assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);

@@ -9,7 +9,7 @@ import { app } from '../backend/src/app.js';
 import { auth } from '../backend/src/config/auth.js';
 import { prisma } from '../backend/src/db/prisma.js';
 
-type TestUser = { id: string; email: string; cookie: string };
+type TestUser = { id: string; email: string; password: string; cookie: string };
 
 function sessionCookie(response: Response): string {
   const cookie = response.headers
@@ -22,13 +22,14 @@ function sessionCookie(response: Response): string {
 
 async function signUp(name: string, surname: string): Promise<TestUser> {
   const email = `user-profile-${randomUUID()}@example.com`;
+  const password = `Test1!${randomUUID()}`;
   const response = await auth.api.signUpEmail({
-    body: { name, surname, email, password: `Test1!${randomUUID()}` },
+    body: { name, surname, email, password },
     asResponse: true,
   });
   assert.equal(response.status, 200);
   const body = await response.json();
-  return { id: body.user.id, email, cookie: sessionCookie(response) };
+  return { id: body.user.id, email, password, cookie: sessionCookie(response) };
 }
 
 describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurrency: false }, () => {
@@ -52,6 +53,22 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
       body: JSON.stringify(body),
     });
 
+  const newPassword = 'NoveHeslo1!';
+  const changePassword = (fields: Record<string, string> = {}, cookie = user.cookie) =>
+    fetch(`${baseURL}/api/users/password`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({
+        currentPassword: user.password,
+        newPassword,
+        confirmPassword: newPassword,
+        ...fields,
+      }),
+    });
+
+  const signIn = (password: string) =>
+    auth.api.signInEmail({ body: { email: user.email, password }, asResponse: true });
+
   before(async () => {
     server = app.listen(0, '127.0.0.1');
     if (!server.listening) await once(server, 'listening');
@@ -73,6 +90,39 @@ describe('Zobrazení a úprava vlastního profilu (MongoDB + HTTP)', { concurren
       server.close((error) => (error ? reject(error) : resolve())),
     );
     await prisma.$disconnect();
+  });
+
+  test('po opravě současného hesla uspěje jen jedna ze souběžných změn', async () => {
+    const wrong = await changePassword({ currentPassword: 'Spatne1!' });
+    assert.equal(wrong.status, 400);
+    assert.deepEqual(await wrong.json(), { error: 'Vámi uvedené současné heslo je nesprávné.' });
+    const results = await Promise.all([changePassword(), changePassword()]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 429]);
+    assert.equal((await signIn(user.password)).status, 401);
+    assert.equal((await signIn(newPassword)).status, 200);
+  });
+
+  test('při neplatném zadání zachová původní heslo', async () => {
+    assert.equal((await changePassword({}, '')).status, 401);
+    const mismatch = await changePassword({ confirmPassword: 'JineHeslo1!' });
+    assert.equal(mismatch.status, 400);
+    const [issue] = (await mismatch.json()).details;
+    assert.deepEqual(issue.path, ['confirmPassword']);
+    assert.equal(issue.message, 'Vámi nově zadaná hesla se neshodují.');
+    assert.equal(
+      (await changePassword({ newPassword: 'abcdefgh', confirmPassword: 'abcdefgh' })).status,
+      400,
+    );
+    assert.equal((await changePassword({ userId: randomUUID() })).status, 400);
+    assert.equal((await signIn(user.password)).status, 200);
+  });
+
+  test('účet bez hesla dostane srozumitelnou chybu a čtvrtý pokus je omezen', async () => {
+    await prisma.account.deleteMany({ where: { userId: user.id } });
+    const response = await changePassword();
+    assert.deepEqual(await response.json(), { error: 'Tento účet nemá nastavené heslo.' });
+    for (let i = 0; i < 2; i++) assert.equal((await changePassword()).status, 400);
+    assert.equal((await changePassword()).status, 429);
   });
 
   test('GET /api/users/profile vrátí profil přihlášeného uživatele ve sjednoceném formátu', async () => {
