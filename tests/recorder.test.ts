@@ -533,4 +533,45 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     assert.equal((await deleteActivity(`${groupPath}/${groupActivity.id}`)).status, 204);
     assert.equal(await prisma.activity.findUnique({ where: { id: groupActivity.id } }), null);
   });
+
+  test('změní kategorii u aktivity, promítne ji do seznamu a odmítne cizí nebo neexistující kategorii', async () => {
+    const [userId, ownerId] = userIds;
+    const [work, sport, foreign] = await Promise.all([
+      prisma.category.create({
+        data: { userId, name: 'Práce', color: 'green', icon: 'briefcase' },
+      }),
+      prisma.category.create({ data: { userId, name: 'Sport', color: 'blue', icon: 'ball' } }),
+      prisma.category.create({
+        data: { userId: ownerId, name: 'Cizí kategorie', color: 'red', icon: 'folder' },
+      }),
+    ]);
+    const activity = await prisma.activity.create({
+      data: {
+        userId,
+        name: 'Týmová schůzka',
+        startedAt: '2026-12-12T14:00:00Z',
+        endedAt: '2026-12-12T15:00:00Z',
+      },
+    });
+    const detailPath = `${personalPath}/${activity.id}`;
+
+    for (const categoryIds of [[work.id], [sport.id]]) {
+      const response = await patchActivity(detailPath, { categoryIds });
+      assert.equal(response.status, 200);
+      assert.deepEqual(
+        activitySchema.detailResponse.parse(await response.json()).categoryIds,
+        categoryIds,
+      );
+      const listed = (await readRecorder(personalPath)).items.find(({ id }) => id === activity.id);
+      assert.deepEqual(listed?.categoryIds, categoryIds);
+    }
+
+    for (const badId of [foreign.id, randomUUID()]) {
+      const response = await patchActivity(detailPath, { categoryIds: [badId] });
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: invalidActivityFieldMessage });
+    }
+    const stored = await prisma.activity.findUniqueOrThrow({ where: { id: activity.id } });
+    assert.deepEqual(stored.categoryIds, [sport.id]);
+  });
 });
