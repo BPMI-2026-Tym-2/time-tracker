@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, Eye, EyeOff, X } from 'lucide-react';
-import { passwordSchema } from '@time-tracker/shared';
+import { changePasswordSchema, type ChangePasswordRequest } from '@time-tracker/shared';
 import {
   Dialog,
   DialogClose,
@@ -18,8 +18,6 @@ import { useChangePassword } from '@/hooks/use-change-password';
 import {
   ChangePasswordApiError,
   changePasswordErrorMessage,
-  passwordMismatchMessage,
-  type ChangePasswordInput,
   type PasswordFieldName,
 } from '@/lib/api/profile';
 import { authClient } from '@/lib/auth-client';
@@ -31,7 +29,7 @@ export type ChangePasswordDialogProps = {
   onSuccess?: () => void;
 };
 
-const emptyValues: ChangePasswordInput = {
+const emptyValues: ChangePasswordRequest = {
   currentPassword: '',
   newPassword: '',
   confirmPassword: '',
@@ -53,31 +51,6 @@ const passwordFields: {
   { name: 'confirmPassword', label: 'Potvrzení nového hesla', autoComplete: 'new-password' },
 ];
 
-function validatePasswordForm(
-  values: ChangePasswordInput,
-): Partial<Record<PasswordFieldName, string>> {
-  const errors: Partial<Record<PasswordFieldName, string>> = {};
-
-  if (values.currentPassword.length === 0) {
-    errors.currentPassword = 'Současné heslo je povinné.';
-  }
-
-  if (!/^\S*$/.test(values.newPassword)) {
-    errors.newPassword = 'Mezery nejsou povoleny.';
-  } else {
-    const parsed = passwordSchema.safeParse(values.newPassword);
-    if (!parsed.success) {
-      errors.newPassword = parsed.error.issues[0]?.message ?? 'Neplatné nové heslo.';
-    }
-  }
-
-  if (values.newPassword !== values.confirmPassword) {
-    errors.confirmPassword = passwordMismatchMessage;
-  }
-
-  return errors;
-}
-
 export function ChangePasswordDialog({ open, onOpenChange, onSuccess }: ChangePasswordDialogProps) {
   const id = useId();
   const { data: session } = authClient.useSession();
@@ -85,7 +58,7 @@ export function ChangePasswordDialog({ open, onOpenChange, onSuccess }: ChangePa
   const currentInputRef = useRef<HTMLInputElement>(null);
   const newInputRef = useRef<HTMLInputElement>(null);
   const confirmInputRef = useRef<HTMLInputElement>(null);
-  const [values, setValues] = useState<ChangePasswordInput>(emptyValues);
+  const [values, setValues] = useState<ChangePasswordRequest>(emptyValues);
   const [visible, setVisible] = useState<Record<PasswordFieldName, boolean>>(initialVisibility);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<PasswordFieldName, string>>>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
@@ -118,19 +91,24 @@ export function ChangePasswordDialog({ open, onOpenChange, onSuccess }: ChangePa
     event.stopPropagation();
     if (saving) return;
 
-    const errors = validatePasswordForm(values);
-    const firstInvalidField = passwordFields.find(({ name }) => Boolean(errors[name]))?.name;
-    if (firstInvalidField) {
+    const parsed = changePasswordSchema.safeParse(values);
+    if (!parsed.success) {
+      const errors: Partial<Record<PasswordFieldName, string>> = {};
+      for (const { name } of passwordFields) {
+        const issue = parsed.error.issues.find(({ path }) => path[0] === name);
+        if (issue) errors[name] = issue.message;
+      }
+      const firstInvalidField = passwordFields.find(({ name }) => errors[name])?.name;
       setFieldErrors(errors);
       setGeneralError(null);
-      fieldRefs[firstInvalidField].current?.focus();
+      if (firstInvalidField) fieldRefs[firstInvalidField].current?.focus();
       return;
     }
 
     setFieldErrors({});
     setGeneralError(null);
 
-    mutation.mutate(values, {
+    mutation.mutate(parsed.data, {
       onSuccess: (result) => {
         resetForm();
         onOpenChange(false);
@@ -141,6 +119,7 @@ export function ChangePasswordDialog({ open, onOpenChange, onSuccess }: ChangePa
         onSuccess?.();
       },
       onError: (failure) => {
+        mutation.reset();
         if (failure instanceof ChangePasswordApiError && failure.field) {
           setFieldErrors({ [failure.field]: failure.message });
           fieldRefs[failure.field].current?.focus();
@@ -215,9 +194,14 @@ export function ChangePasswordDialog({ open, onOpenChange, onSuccess }: ChangePa
                         const nextValue = event.currentTarget.value;
                         setValues((previous) => ({ ...previous, [name]: nextValue }));
                         setFieldErrors((previous) => {
-                          if (!previous[name]) return previous;
+                          if (
+                            !previous[name] &&
+                            !(name === 'newPassword' && previous.confirmPassword)
+                          )
+                            return previous;
                           const next = { ...previous };
                           delete next[name];
+                          if (name === 'newPassword') delete next.confirmPassword;
                           return next;
                         });
                         setGeneralError(null);

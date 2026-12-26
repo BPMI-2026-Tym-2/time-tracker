@@ -1,4 +1,10 @@
-import { userSchema, type UpdateProfileRequest, type UserProfile } from '@time-tracker/shared';
+import {
+  changePasswordResponse,
+  type ChangePasswordRequest,
+  userSchema,
+  type UpdateProfileRequest,
+  type UserProfile,
+} from '@time-tracker/shared';
 import { publicEnv } from '@/lib/env';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -65,16 +71,9 @@ export function saveProfile(profile: UpdateProfileRequest): Promise<UserProfile>
   });
 }
 
-export type PasswordFieldName = 'currentPassword' | 'newPassword' | 'confirmPassword';
-
-export type ChangePasswordInput = {
-  currentPassword: string;
-  newPassword: string;
-  confirmPassword: string;
-};
+export type PasswordFieldName = keyof ChangePasswordRequest;
 
 export const wrongCurrentPasswordMessage = 'Vámi uvedené současné heslo je nesprávné.';
-export const passwordMismatchMessage = 'Vámi nově zadaná hesla se neshodují.';
 export const changePasswordErrorMessage =
   'Změnu hesla se nepodařilo uložit. Zkuste to prosím znovu.';
 
@@ -92,7 +91,7 @@ function isPasswordFieldName(value: unknown): value is PasswordFieldName {
   return value === 'currentPassword' || value === 'newPassword' || value === 'confirmPassword';
 }
 
-export async function changePassword(input: ChangePasswordInput): Promise<{ message: string }> {
+export async function changePassword(input: ChangePasswordRequest) {
   const url = `${publicEnv.apiUrl.replace(/\/+$/, '')}/api/users/password`;
   const response = await fetch(url, {
     method: 'PUT',
@@ -131,10 +130,7 @@ export async function changePassword(input: ChangePasswordInput): Promise<{ mess
     throw new ChangePasswordApiError(changePasswordErrorMessage);
   }
 
-  const successMessage =
-    isRecord(payload) && typeof payload.message === 'string' && payload.message.trim()
-      ? payload.message.trim()
-      : 'Heslo bylo úspěšně změněno.';
-
-  return { message: successMessage };
+  const result = changePasswordResponse.safeParse(payload);
+  if (!result.success) throw new ChangePasswordApiError(changePasswordErrorMessage);
+  return result.data;
 }
