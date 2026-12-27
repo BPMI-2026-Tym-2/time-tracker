@@ -142,6 +142,17 @@ async function countAssignableTags(ids: string[], userId: string, organizationId
   return tags.length;
 }
 
+function findCategoriesForTags(tagIds: string[], userId: string, organizationId: string | null) {
+  if (!tagIds.length) return Promise.resolve([]);
+  return prisma.category.findMany({
+    where: {
+      ...(organizationId ? { organizationId } : { userId, OR: withoutOrganization }),
+      tagIds: { hasSome: tagIds },
+    },
+    select: { id: true, tagIds: true },
+  });
+}
+
 function countShareableOrganizations(ids: string[], userId: string) {
   return prisma.organization.count({
     where: {
@@ -257,6 +268,7 @@ export const activityRepository = {
   findActivityTags,
   countAssignableCategories,
   countAssignableTags,
+  findCategoriesForTags,
   countShareableOrganizations,
   updateOwnedActivity,
   deleteOwnedActivity,

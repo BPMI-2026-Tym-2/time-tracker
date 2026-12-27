@@ -772,4 +772,112 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       [],
     );
   });
+
+  test('štítek patřící ke kategorii lze přiřadit jen s danou kategorií a při jejím odebrání se sám odebere', async () => {
+    const [userId] = userIds;
+    const [freeTag, boundTag, groupFreeTag, groupBoundTag] = await Promise.all([
+      prisma.personalTag.create({
+        data: { userId, name: 'Volný osobní', normalizedName: 'volný osobní', color: 'blue' },
+      }),
+      prisma.personalTag.create({
+        data: {
+          userId,
+          name: 'Kategorický osobní',
+          normalizedName: 'kategorický osobní',
+          color: 'green',
+        },
+      }),
+      prisma.tag.create({
+        data: {
+          organizationId,
+          name: 'Volný skupinový',
+          normalizedName: 'volný skupinový',
+          color: 'blue',
+        },
+      }),
+      prisma.tag.create({
+        data: {
+          organizationId,
+          name: 'Kategorický skupinový',
+          normalizedName: 'kategorický skupinový',
+          color: 'green',
+        },
+      }),
+    ]);
+    const [personalCat, groupCat] = await Promise.all([
+      prisma.category.create({
+        data: { userId, name: 'S vazbou osobní', useTags: true, tagIds: [boundTag.id] },
+      }),
+      prisma.category.create({
+        data: {
+          organizationId,
+          name: 'S vazbou skupinová',
+          useTags: true,
+          tagIds: [groupBoundTag.id],
+        },
+      }),
+    ]);
+    const [personalActivity, groupActivity] = await Promise.all([
+      prisma.activity.create({
+        data: {
+          userId,
+          name: 'Osobní test vazby',
+          startedAt: '2026-12-14T09:00:00Z',
+          endedAt: '2026-12-14T10:00:00Z',
+        },
+      }),
+      prisma.activity.create({
+        data: {
+          userId,
+          organizationId,
+          name: 'Skupinový test vazby',
+          startedAt: '2026-12-14T11:00:00Z',
+          endedAt: '2026-12-14T12:00:00Z',
+        },
+      }),
+    ]);
+
+    for (const { detailPath, categoryId, freeTagId, boundTagId } of [
+      {
+        detailPath: `${personalPath}/${personalActivity.id}`,
+        categoryId: personalCat.id,
+        freeTagId: freeTag.id,
+        boundTagId: boundTag.id,
+      },
+      {
+        detailPath: `${groupPath}/${groupActivity.id}`,
+        categoryId: groupCat.id,
+        freeTagId: groupFreeTag.id,
+        boundTagId: groupBoundTag.id,
+      },
+    ]) {
+      const rejected = await patchActivity(detailPath, { tagIds: [boundTagId] });
+      assert.equal(rejected.status, 400);
+
+      const withFreeOnly = await patchActivity(detailPath, { tagIds: [freeTagId] });
+      assert.equal(withFreeOnly.status, 200);
+      assert.deepEqual(activitySchema.detailResponse.parse(await withFreeOnly.json()).tagIds, [
+        freeTagId,
+      ]);
+
+      const withCategoryAndBound = await patchActivity(detailPath, {
+        categoryIds: [categoryId],
+        tagIds: [freeTagId, boundTagId],
+      });
+      assert.equal(withCategoryAndBound.status, 200);
+      const assigned = activitySchema.detailResponse.parse(await withCategoryAndBound.json());
+      assert.deepEqual(assigned.categoryIds, [categoryId]);
+      assert.deepEqual(assigned.tagIds, [freeTagId, boundTagId]);
+
+      const afterCategoryRemoved = await patchActivity(detailPath, { categoryIds: [] });
+      assert.equal(afterCategoryRemoved.status, 200);
+      const pruned = activitySchema.detailResponse.parse(await afterCategoryRemoved.json());
+      assert.deepEqual(pruned.categoryIds, []);
+      assert.deepEqual(pruned.tagIds, [freeTagId]);
+      assert.deepEqual(
+        pruned.tags.map(({ id }) => id),
+        [freeTagId],
+      );
+    }
+  });
 });

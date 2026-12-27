@@ -119,6 +119,16 @@ function sameIds(a: string[], b: string[]) {
   return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
+function isTagAssignableForCategories(
+  tagId: string,
+  selectedCategoryIds: readonly string[],
+  ownerCategoryIdsByTagId: Map<string, Set<string>>,
+) {
+  const ownerCategoryIds = ownerCategoryIdsByTagId.get(tagId);
+  if (!ownerCategoryIds || ownerCategoryIds.size === 0) return true;
+  return selectedCategoryIds.some((categoryId) => ownerCategoryIds.has(categoryId));
+}
+
 function ActivityMultiSelect({
   label,
   icon,
@@ -255,32 +265,57 @@ export function ActivityDetailDialog({
     retry: false,
   });
 
-  const categoryOptions = useMemo(
+  const scopedCategories = useMemo(
     () =>
-      (categoriesQuery.data?.items ?? [])
-        .filter((category) => category.organizationId === activityScopeId)
-        .map((category) => ({
-          id: category.id,
-          label: category.organizationName
-            ? `${category.name} · ${category.organizationName}`
-            : category.name,
-          color: category.color,
-        })),
+      (categoriesQuery.data?.items ?? []).filter(
+        (category) => category.organizationId === activityScopeId,
+      ),
     [activityScopeId, categoriesQuery.data],
   );
-  const tagOptions = useMemo(() => {
-    return (tagsQuery.data?.items ?? []).map((tag) => ({
-      id: tag.id,
-      label: tag.name,
-    }));
-  }, [tagsQuery.data]);
+  const ownerCategoryIdsByTagId = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const category of scopedCategories) {
+      for (const tag of category.tags) {
+        const owners = map.get(tag.id) ?? new Set<string>();
+        owners.add(category.id);
+        map.set(tag.id, owners);
+      }
+    }
+    return map;
+  }, [scopedCategories]);
+  const categoryOptions = useMemo(
+    () =>
+      scopedCategories.map((category) => ({
+        id: category.id,
+        label: category.organizationName
+          ? `${category.name} · ${category.organizationName}`
+          : category.name,
+        color: category.color,
+      })),
+    [scopedCategories],
+  );
+  const allTagOptions = useMemo(
+    () =>
+      (tagsQuery.data?.items ?? []).map((tag) => ({
+        id: tag.id,
+        label: tag.name,
+      })),
+    [tagsQuery.data],
+  );
+  const tagOptions = useMemo(
+    () =>
+      allTagOptions.filter((tag) =>
+        isTagAssignableForCategories(tag.id, draft.categoryIds, ownerCategoryIdsByTagId),
+      ),
+    [allTagOptions, draft.categoryIds, ownerCategoryIdsByTagId],
+  );
   const categoryById = useMemo(
     () => new Map(categoryOptions.map((category) => [category.id, category])),
     [categoryOptions],
   );
   const tagNameById = useMemo(
-    () => new Map(tagOptions.map(({ id, label }) => [id, label])),
-    [tagOptions],
+    () => new Map(allTagOptions.map(({ id, label }) => [id, label])),
+    [allTagOptions],
   );
   const organizationNameById = useMemo(
     () => new Map((organizationsQuery.data ?? []).map(({ id, name }) => [id, name])),
@@ -382,7 +417,10 @@ export function ActivityDetailDialog({
 
   async function removeCategory(categoryId: string) {
     const nextCategoryIds = draft.categoryIds.filter((id) => id !== categoryId);
-    setDraft((value) => ({ ...value, categoryIds: nextCategoryIds }));
+    const nextTagIds = draft.tagIds.filter((tagId) =>
+      isTagAssignableForCategories(tagId, nextCategoryIds, ownerCategoryIdsByTagId),
+    );
+    setDraft((value) => ({ ...value, categoryIds: nextCategoryIds, tagIds: nextTagIds }));
     await save({ categoryIds: nextCategoryIds });
   }
 
@@ -729,7 +767,13 @@ export function ActivityDetailDialog({
                       fieldsDisabled || categoriesQuery.isPending || categoriesQuery.isError
                     }
                     onSelectionChange={(categoryIds) =>
-                      setDraft((value) => ({ ...value, categoryIds }))
+                      setDraft((value) => ({
+                        ...value,
+                        categoryIds,
+                        tagIds: value.tagIds.filter((tagId) =>
+                          isTagAssignableForCategories(tagId, categoryIds, ownerCategoryIdsByTagId),
+                        ),
+                      }))
                     }
                     onClose={() => void saveSelection('categoryIds')}
                   />
@@ -739,7 +783,13 @@ export function ActivityDetailDialog({
                     options={tagOptions}
                     selectedIds={draft.tagIds}
                     selectedLabels={draft.tagIds.map((id) => tagNameById.get(id) ?? `ID ${id}`)}
-                    disabled={fieldsDisabled || tagsQuery.isPending || tagsQuery.isError}
+                    disabled={
+                      fieldsDisabled ||
+                      tagsQuery.isPending ||
+                      tagsQuery.isError ||
+                      categoriesQuery.isPending ||
+                      categoriesQuery.isError
+                    }
                     onSelectionChange={(tagIds) => setDraft((value) => ({ ...value, tagIds }))}
                     onClose={() => void saveSelection('tagIds')}
                   />

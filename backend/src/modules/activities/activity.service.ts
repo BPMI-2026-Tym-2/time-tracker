@@ -90,6 +90,31 @@ async function getActivityDetail(
   return buildActivityDetailResponse(activity, userId);
 }
 
+function buildTagOwnerCategoriesMap(categories: { id: string; tagIds: string[] }[]) {
+  const ownersByTagId = new Map<string, Set<string>>();
+  for (const category of categories) {
+    for (const tagId of category.tagIds) {
+      const owners = ownersByTagId.get(tagId) ?? new Set<string>();
+      owners.add(category.id);
+      ownersByTagId.set(tagId, owners);
+    }
+  }
+  return ownersByTagId;
+}
+
+function isTagAllowedForCategories(
+  tagId: string,
+  categoryIdSet: Set<string>,
+  ownersByTagId: Map<string, Set<string>>,
+) {
+  const owners = ownersByTagId.get(tagId);
+  if (!owners || owners.size === 0) return true;
+  for (const ownerCategoryId of owners) {
+    if (categoryIdSet.has(ownerCategoryId)) return true;
+  }
+  return false;
+}
+
 async function updateActivity(
   activityId: string,
   input: UpdateActivityInput,
@@ -99,11 +124,22 @@ async function updateActivity(
   const activity = await getOwnedActivity(activityId, userId, organizationId);
   const { categoryIds = [], tagIds = [], sharedOrganizationIds = [] } = input;
   const scope = activity.organizationId;
-  const [categoryCount, tagCount, organizationCount] = await Promise.all([
+  const effectiveCategoryIds = input.categoryIds ?? activity.categoryIds;
+  const tagsToCheckForCategory =
+    input.tagIds !== undefined
+      ? input.tagIds
+      : input.categoryIds !== undefined
+        ? activity.tagIds
+        : [];
+
+  const [categoryCount, tagCount, organizationCount, categoriesOwningTags] = await Promise.all([
     categoryIds.length && activityRepository.countAssignableCategories(categoryIds, userId, scope),
     tagIds.length && activityRepository.countAssignableTags(tagIds, userId, scope),
     sharedOrganizationIds.length &&
       activityRepository.countShareableOrganizations(sharedOrganizationIds, userId),
+    tagsToCheckForCategory.length
+      ? activityRepository.findCategoriesForTags(tagsToCheckForCategory, userId, scope)
+      : [],
   ]);
   if (categoryCount !== categoryIds.length || organizationCount !== sharedOrganizationIds.length) {
     throw new AppError(invalidActivityFieldMessage, 400);
@@ -112,9 +148,34 @@ async function updateActivity(
     throw new AppError('Vybraný štítek již neexistuje nebo byl odstraněn.', 409);
   }
 
+  let updateInput = input;
+  if (categoriesOwningTags.length > 0) {
+    const ownersByTagId = buildTagOwnerCategoriesMap(categoriesOwningTags);
+    const effectiveCategoryIdSet = new Set(effectiveCategoryIds);
+
+    if (input.tagIds !== undefined) {
+      const hasDisallowedTag = input.tagIds.some(
+        (tagId) => !isTagAllowedForCategories(tagId, effectiveCategoryIdSet, ownersByTagId),
+      );
+      if (hasDisallowedTag) {
+        throw new AppError(
+          'Vybraný štítek lze přiřadit pouze k aktivitě s příslušnou kategorií.',
+          400,
+        );
+      }
+    } else if (input.categoryIds !== undefined) {
+      const prunedTagIds = activity.tagIds.filter((tagId) =>
+        isTagAllowedForCategories(tagId, effectiveCategoryIdSet, ownersByTagId),
+      );
+      if (prunedTagIds.length !== activity.tagIds.length) {
+        updateInput = { ...input, tagIds: prunedTagIds };
+      }
+    }
+  }
+
   const updated = await activityRepository.updateOwnedActivity(
     activityId,
-    input,
+    updateInput,
     userId,
     organizationId,
   );
