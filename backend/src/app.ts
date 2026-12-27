@@ -1,7 +1,7 @@
 import express from 'express';
-import { prisma } from './db/prisma.js';
 import { errorHandler } from './shared/errors/error-handler.js';
 import { corsMiddleware } from './shared/http/cors.js';
+import { healthCheck } from './shared/http/health.js';
 import organizationRouter from './modules/organizations/organization.routes.js';
 import { categoryRouter } from './modules/categories/category.routes.js';
 import { userRouter } from './modules/users/user.routes.js';
@@ -18,14 +18,7 @@ app.set('trust proxy', 1);
 app.use('/api', apiRouter);
 
 // Veřejný healthcheck pro Docker a reverse proxy
-apiRouter.get('/health', async (_request, response) => {
-  try {
-    await prisma.$runCommandRaw({ ping: 1 });
-    response.status(200).json({ status: 'ok', database: 'connected' });
-  } catch {
-    response.status(503).json({ status: 'error', database: 'disconnected' });
-  }
-});
+apiRouter.get('/health', healthCheck);
 
 // Tyto endpoity jsou veřejné a nevyžadují autentizaci
 apiRouter.use(corsMiddleware);
