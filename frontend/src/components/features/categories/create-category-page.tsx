@@ -19,10 +19,12 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { RequiredMark } from '@/lib/form-styles';
 import { authClient } from '@/lib/auth-client';
-import { createCategory, listOwnedCategoryGroups } from '@/lib/api/categories';
+import { createCategory, listCategories, listOwnedCategoryGroups } from '@/lib/api/categories';
 import { listTags } from '@/lib/api/tags';
 import { CategoryAppearanceFields } from './category-appearance-fields';
 import { CategoryCard } from './category-card';
+
+const assignedTagError = 'Vybraný štítek je již přiřazen k jiné kategorii.';
 
 function normalizeTagName(name: string) {
   return name.normalize('NFC').toLocaleLowerCase('cs-CZ').normalize('NFC');
@@ -58,9 +60,29 @@ export function CreateCategoryPage() {
     queryFn: ({ signal }) => listTags(organizationId, signal),
     enabled: Boolean(userId) && useTags,
   });
+  const existingCategories = useQuery({
+    queryKey: ['categories', userId],
+    queryFn: ({ signal }) => listCategories(signal),
+    enabled: Boolean(userId) && useTags,
+  });
+  const isTagsLoading = existingTags.isPending || existingCategories.isPending;
+  const isTagsError = existingTags.isError || existingCategories.isError;
+  const currentScopeId = organizationId || null;
+  const assignedTags = (existingCategories.data?.items ?? [])
+    .filter((category) => category.organizationId === currentScopeId)
+    .flatMap((category) => category.tags);
+  const assignedTagIds = new Set(assignedTags.map(({ id }) => id));
+  const assignedTagNames = new Set(assignedTags.map(({ name }) => normalizeTagName(name)));
   const addedNames = new Set(tags.map(({ name }) => normalizeTagName(name)));
   const availableTags =
-    existingTags.data?.items.filter(({ name }) => !addedNames.has(normalizeTagName(name))) ?? [];
+    !isTagsLoading && !isTagsError
+      ? (existingTags.data?.items.filter(
+          ({ id, name }) =>
+            !assignedTagIds.has(id) &&
+            !assignedTagNames.has(normalizeTagName(name)) &&
+            !addedNames.has(normalizeTagName(name)),
+        ) ?? [])
+      : [];
   const selectedTag = availableTags.find(({ id }) => id === selectedTagId);
   const categoryTags = useTags ? (selectedTag ? [...tags, selectedTag] : tags) : [];
 
@@ -82,13 +104,17 @@ export function CreateCategoryPage() {
   }
 
   function addTag() {
-    const name = tagDraft.trim();
-    if (!name || tags.length >= 100) return;
-    if (!addedNames.has(normalizeTagName(name))) {
-      const existingTag = availableTags.find(
-        (tag) => normalizeTagName(tag.name) === normalizeTagName(name),
-      );
-      setTags([...tags, existingTag ?? { name, color: 'blue' }]);
+    const trimmedName = tagDraft.trim();
+    if (!trimmedName || tags.length >= 100 || isTagsLoading || isTagsError) return;
+    const normalized = normalizeTagName(trimmedName);
+    if (assignedTagNames.has(normalized)) {
+      setError(assignedTagError);
+      return;
+    }
+    if (error === assignedTagError) setError('');
+    if (!addedNames.has(normalized)) {
+      const existingTag = availableTags.find((tag) => normalizeTagName(tag.name) === normalized);
+      setTags([...tags, existingTag ?? { name: trimmedName, color: 'blue' }]);
       if (existingTag?.id === selectedTagId) setSelectedTagId('');
     }
     setTagDraft('');
@@ -97,6 +123,22 @@ export function CreateCategoryPage() {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || !userId) return;
+    if (useTags && isTagsLoading) return;
+    if (useTags && isTagsError) {
+      setError('Štítky se nepodařilo načíst.');
+      return;
+    }
+    if (
+      useTags &&
+      categoryTags.some(
+        (tag) =>
+          Boolean(tag.id && assignedTagIds.has(tag.id)) ||
+          assignedTagNames.has(normalizeTagName(tag.name)),
+      )
+    ) {
+      setError(assignedTagError);
+      return;
+    }
     if (categoryTags.length > 100) {
       setError('Můžete přidat nejvýše 100 štítků.');
       return;
@@ -198,6 +240,7 @@ export function CreateCategoryPage() {
                     setOrganizationId(event.currentTarget.value);
                     setSelectedTagId('');
                     setTags(tags.filter(({ id }) => !id));
+                    if (error === assignedTagError) setError('');
                   }}
                   className="border-input bg-background h-10 w-full rounded-xl border px-3 text-sm"
                 >
@@ -264,9 +307,9 @@ export function CreateCategoryPage() {
                         disabled={!availableTags.length || tags.length >= 100}
                       >
                         <NativeSelectOption value="">
-                          {existingTags.isPending
+                          {isTagsLoading
                             ? 'Načítám štítky…'
-                            : existingTags.isError
+                            : isTagsError
                               ? 'Seznam není dostupný'
                               : availableTags.length
                                 ? 'Vyberte štítek…'
@@ -291,13 +334,16 @@ export function CreateCategoryPage() {
                         Přidat vybraný
                       </Button>
                     </div>
-                    {existingTags.isError && (
+                    {isTagsError && (
                       <p role="alert" className="text-destructive text-sm">
                         Štítky se nepodařilo načíst.{' '}
                         <Button
                           type="button"
                           variant="link"
-                          onClick={() => void existingTags.refetch()}
+                          onClick={() => {
+                            if (existingTags.isError) void existingTags.refetch();
+                            if (existingCategories.isError) void existingCategories.refetch();
+                          }}
                         >
                           Zkusit znovu
                         </Button>
@@ -310,7 +356,10 @@ export function CreateCategoryPage() {
                       placeholder="Napsat nový tag…"
                       maxLength={200}
                       value={tagDraft}
-                      onChange={(event) => setTagDraft(event.currentTarget.value)}
+                      onChange={(event) => {
+                        setTagDraft(event.currentTarget.value);
+                        if (error === assignedTagError) setError('');
+                      }}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                           event.preventDefault();
@@ -320,7 +369,9 @@ export function CreateCategoryPage() {
                     />
                     <Button
                       type="button"
-                      disabled={!tagDraft.trim() || tags.length >= 100}
+                      disabled={
+                        !tagDraft.trim() || tags.length >= 100 || isTagsLoading || isTagsError
+                      }
                       onClick={addTag}
                     >
                       Přidat
