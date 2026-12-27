@@ -95,6 +95,39 @@ function findOwnedActivity(activityId: string, userId: string, organizationId?: 
   });
 }
 
+function findRecorderActivity(activityId: string, organizationId: string) {
+  return prisma.activity.findFirst({
+    where: {
+      ...recorderFilter({ organizationId }),
+      id: activityId,
+    },
+  });
+}
+
+function findActivityAuthor(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, surname: true },
+  });
+}
+
+function findActivityCategories(ids: string[], authorId: string, organizationId: string | null) {
+  if (!ids.length) return Promise.resolve([]);
+  return prisma.category.findMany({
+    where: {
+      id: { in: ids },
+      ...(organizationId ? { organizationId } : { userId: authorId, OR: withoutOrganization }),
+    },
+    select: { id: true, name: true, color: true },
+  });
+}
+
+async function findActivityTags(ids: string[], authorId: string, organizationId: string | null) {
+  if (!ids.length) return [];
+  const tags = await findScopedTagsByIds(prisma, authorId, organizationId, ids);
+  return tags.map(({ id, name, color }) => ({ id, name, color: color ?? undefined }));
+}
+
 function countAssignableCategories(ids: string[], userId: string, organizationId: string | null) {
   return prisma.category.count({
     where: {
@@ -218,6 +251,10 @@ export const activityRepository = {
   hasActivities,
   createActivity,
   findOwnedActivity,
+  findRecorderActivity,
+  findActivityAuthor,
+  findActivityCategories,
+  findActivityTags,
   countAssignableCategories,
   countAssignableTags,
   countShareableOrganizations,

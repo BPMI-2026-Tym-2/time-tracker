@@ -136,6 +136,14 @@ async function createOrganization(
     normalizedName: normalizeTagName(tag.name),
     id: randomUUID(),
   }));
+  const groupCategories = categoryColors.map(({ name, color }) => ({
+    id: randomUUID(),
+    name,
+    color,
+    icon: 'folder',
+    useTags: false,
+    tagIds: [],
+  }));
   const inheritedTagIds = groupTags
     .filter(({ sourcePersonalTagId }) => sourcePersonalTagId)
     .map(({ id }) => id);
@@ -156,8 +164,11 @@ async function createOrganization(
   }
 
   try {
-    if (tagColors.length) {
+    if (groupTags.length) {
       await organizationRepository.insertOrganizationTags(organization.id, groupTags);
+    }
+    if (groupCategories.length) {
+      await organizationRepository.insertOrganizationCategories(organization.id, groupCategories);
     }
   } catch (error) {
     await deleteOrganization(request, organization.id);

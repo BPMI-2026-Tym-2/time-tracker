@@ -14,11 +14,25 @@ function toActivityResponse(activity: Activity): ActivityResponse {
   };
 }
 
-function toActivityDetailResponse(activity: Activity): ActivityDetailResponse {
+type ActivityDetailContext = Pick<
+  ActivityDetailResponse,
+  'isAuthor' | 'author' | 'categories' | 'tags'
+>;
+
+function toActivityDetailResponse(
+  activity: Activity,
+  context: ActivityDetailContext,
+): ActivityDetailResponse {
+  const base = toActivityResponse(activity);
   return {
-    ...toActivityResponse(activity),
+    ...base,
+    description: context.isAuthor ? base.description : undefined,
     organizationId: activity.organizationId,
     sharedOrganizationIds: activity.sharedOrganizationIds,
+    isAuthor: context.isAuthor,
+    author: context.author,
+    categories: context.categories,
+    tags: context.tags,
   };
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { UsersRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -13,9 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/components/ui/toast';
 import { useShareActivity } from '@/hooks/use-activities';
 import { ActivityApiError } from '@/lib/api/activities';
@@ -45,9 +43,7 @@ export function ShareActivityDialog({
   open,
   onOpenChange,
 }: ShareActivityDialogProps) {
-  const id = useId();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [message, setMessage] = useState('');
   const [error, setError] = useState<string>();
   const [conflict, setConflict] = useState<ConflictState>();
   const shareMutation = useShareActivity(recorderOrganizationId);
@@ -74,7 +70,6 @@ export function ShareActivityDialog({
 
   function resetForm() {
     setSelectedIds([]);
-    setMessage('');
     setError(undefined);
     setConflict(undefined);
   }
@@ -99,7 +94,6 @@ export function ShareActivityDialog({
       return;
     }
 
-    const trimmedMessage = message.trim();
     setError(undefined);
     setConflict(undefined);
 
@@ -107,7 +101,6 @@ export function ShareActivityDialog({
       await shareMutation.mutateAsync({
         activityId,
         organizationIds: targetIds,
-        message: trimmedMessage || undefined,
       });
       toast.add({
         type: 'success',
@@ -250,24 +243,6 @@ export function ShareActivityDialog({
                   Aktivita je již dostupná ve všech vašich skupinách.
                 </p>
               ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-message`}>
-                Zpráva pro členy skupiny{' '}
-                <span className="text-muted-foreground font-normal">(volitelné)</span>
-              </Label>
-              <Textarea
-                id={`${id}-message`}
-                name="message"
-                value={message}
-                maxLength={2000}
-                autoComplete="off"
-                placeholder="Krátký komentář ke sdílené aktivitě…"
-                disabled={shareMutation.isPending || !hasShareableOrganizations}
-                onChange={(event) => setMessage(event.currentTarget.value)}
-                className="min-h-20 resize-y rounded-lg"
-              />
             </div>
           </fieldset>
 

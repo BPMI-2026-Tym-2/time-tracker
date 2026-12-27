@@ -11,7 +11,13 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { addDays, differenceInCalendarDays, format } from 'date-fns';
 import { CalendarDays, Clock3, MoreVertical, Tag, UsersRound, X } from 'lucide-react';
-import type { ActivityResponse, UpdateActivityRequest } from '@time-tracker/shared';
+import type {
+  ActivityDetailResponse,
+  ActivityResponse,
+  CategoryResponse,
+  TagResponse,
+  UpdateActivityRequest,
+} from '@time-tracker/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -37,9 +43,30 @@ import { useActivityDetail, useUpdateActivity } from '@/hooks/use-activities';
 import { listCategories } from '@/lib/api/categories';
 import { fetchAllOrganizations } from '@/lib/api/organizations';
 import { listTags } from '@/lib/api/tags';
+import { categoryColors } from '@/components/features/categories/category-appearance';
 import { CategoryColorDot } from '@/components/features/categories/category-color-dot';
+import { tagColors } from '@/components/features/tags/tag-colors';
 import { DeleteOwnActivityDialog } from './delete-own-activity-button';
 import { ShareActivityDialog } from './share-activity-dialog';
+
+function asCategoryColor(color?: string): CategoryResponse['color'] | undefined {
+  return color && color in categoryColors ? (color as CategoryResponse['color']) : undefined;
+}
+
+function asTagColor(color?: string): TagResponse['color'] | undefined {
+  return color && color in tagColors ? (color as TagResponse['color']) : undefined;
+}
+
+function formatActivitySchedule(detail: ActivityDetailResponse) {
+  const startDate = format(detail.startedAt, 'd. M. yyyy');
+  const endDate = format(detail.endedAt, 'd. M. yyyy');
+  const startTime = format(detail.startedAt, 'HH:mm');
+  const endTime = format(detail.endedAt, 'HH:mm');
+  return {
+    dateLabel: startDate === endDate ? startDate : `${startDate} – ${endDate}`,
+    timeLabel: `${startTime} – ${endTime}`,
+  };
+}
 
 type ActivityDetailDialogProps = {
   activity: ActivityResponse;
@@ -202,24 +229,28 @@ export function ActivityDetailDialog({
       typeof update === 'function' ? update(previous ?? activityDraft(currentActivity)) : update,
     );
   };
-  const isAuthor = Boolean(activityDetail);
+  const isAuthor = activityDetail?.isAuthor ?? false;
+  const isReadOnlyOther = Boolean(activityDetail && !activityDetail.isAuthor);
   const canEdit = isAuthor;
 
   const categoriesQuery = useQuery({
     queryKey: ['categories', userId],
     queryFn: ({ signal }) => listCategories(signal),
+    enabled: Boolean(activityDetail?.isAuthor),
     retry: false,
   });
   const tagsQuery = useQuery({
     queryKey: ['tags', activityScopeId],
     queryFn: ({ signal }) => listTags(activityScopeId ?? '', signal),
+    enabled: Boolean(activityDetail?.isAuthor),
     retry: false,
   });
   const organizationsQuery = useQuery({
     queryKey: ['activity-detail-organizations'],
     queryFn: fetchAllOrganizations,
     enabled: Boolean(
-      activityDetail?.organizationId || activityDetail?.sharedOrganizationIds.length,
+      activityDetail?.isAuthor &&
+      (activityDetail.organizationId || activityDetail.sharedOrganizationIds.length),
     ),
     retry: false,
   });
@@ -408,12 +439,15 @@ export function ActivityDetailDialog({
     onClose();
   }
 
+  const readOnlySchedule =
+    isReadOnlyOther && activityDetail ? formatActivitySchedule(activityDetail) : null;
+
   return (
     <>
       <Dialog open onOpenChange={(open) => void handleOpenChange(open)}>
         <DialogContent
           showCloseButton={false}
-          initialFocus={nameInput}
+          initialFocus={canEdit ? nameInput : undefined}
           className="max-h-[calc(100dvh-2rem)] gap-3 overflow-y-auto overscroll-contain rounded-xl p-4 sm:max-w-130"
         >
           <DialogHeader className="flex-row items-start justify-between gap-3">
@@ -422,24 +456,32 @@ export function ActivityDetailDialog({
               <DialogDescription className="sr-only">
                 Informace a dostupné akce pro vybranou aktivitu.
               </DialogDescription>
-              <Label htmlFor={`activity-name-${activity.id}`} className="sr-only">
-                Název aktivity
-              </Label>
-              <Input
-                ref={nameInput}
-                id={`activity-name-${activity.id}`}
-                value={draft.name}
-                disabled={fieldsDisabled}
-                maxLength={200}
-                onChange={(event) => {
-                  const name = event.currentTarget.value;
-                  setDraft((value) => ({ ...value, name }));
-                  setWarningMessage(undefined);
-                  setErrorMessage(undefined);
-                }}
-                onBlur={() => void saveName()}
-                className="h-10 rounded-lg text-lg font-semibold"
-              />
+              {canEdit ? (
+                <>
+                  <Label htmlFor={`activity-name-${activity.id}`} className="sr-only">
+                    Název aktivity
+                  </Label>
+                  <Input
+                    ref={nameInput}
+                    id={`activity-name-${activity.id}`}
+                    value={draft.name}
+                    disabled={fieldsDisabled}
+                    maxLength={200}
+                    onChange={(event) => {
+                      const name = event.currentTarget.value;
+                      setDraft((value) => ({ ...value, name }));
+                      setWarningMessage(undefined);
+                      setErrorMessage(undefined);
+                    }}
+                    onBlur={() => void saveName()}
+                    className="h-10 rounded-lg text-lg font-semibold"
+                  />
+                </>
+              ) : (
+                <h2 className="text-foreground pt-1 text-lg leading-snug font-semibold wrap-break-word">
+                  {activityDetail?.name ?? activity.name}
+                </h2>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {canEdit && (
@@ -492,235 +534,317 @@ export function ActivityDetailDialog({
             </p>
           ) : null}
 
-          {updateMutation.isPending ? (
-            <p role="status" className="text-muted-foreground flex items-center gap-2 text-sm">
-              <Spinner />
-              Ukládám změny…
-            </p>
-          ) : null}
-
           {detailQuery.isError ? (
             <p role="alert" className="text-destructive text-sm">
               {detailQuery.error.message || 'Detail aktivity se nepodařilo načíst.'}
             </p>
           ) : null}
 
-          {warningMessage ? (
-            <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-950">
-              {warningMessage}
-            </p>
-          ) : null}
-          {errorMessage ? (
-            <p role="alert" className="text-destructive rounded-lg bg-red-50 p-2 text-sm">
-              {errorMessage}
-            </p>
-          ) : null}
+          {isReadOnlyOther && activityDetail && readOnlySchedule ? (
+            <div className="grid gap-3">
+              <p className="text-muted-foreground text-sm">
+                Autor:{' '}
+                <span className="text-foreground font-medium">
+                  {activityDetail.author.name} {activityDetail.author.surname}
+                </span>
+              </p>
 
-          <div className="grid gap-2">
-            <Label htmlFor={`activity-description-${activity.id}`} className="sr-only">
-              Popis aktivity
-            </Label>
-            <Textarea
-              id={`activity-description-${activity.id}`}
-              value={draft.description}
-              placeholder="Popis aktivity"
-              disabled={fieldsDisabled}
-              maxLength={2000}
-              onChange={(event) => {
-                const description = event.currentTarget.value;
-                setDraft((value) => ({ ...value, description }));
-                setWarningMessage(undefined);
-                setErrorMessage(undefined);
-              }}
-              onBlur={() => void saveDescription()}
-              className="min-h-16 resize-y rounded-lg"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2">
-                <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
-                <Label htmlFor={`activity-date-${activity.id}`} className="sr-only">
-                  Datum aktivity
-                </Label>
-                <Input
-                  id={`activity-date-${activity.id}`}
-                  type="date"
-                  value={draft.date}
-                  disabled={fieldsDisabled}
-                  onChange={(event) => {
-                    const date = event.currentTarget.value;
-                    setDraft((value) => ({ ...value, date }));
-                  }}
-                  onBlur={() => void saveDateAndTime()}
-                  className="h-8 min-w-0 border-0 p-0 shadow-none focus-visible:ring-0"
-                />
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-sm tabular-nums">
+                  <CalendarDays
+                    aria-hidden="true"
+                    className="text-muted-foreground size-4 shrink-0"
+                  />
+                  <span>{readOnlySchedule.dateLabel}</span>
+                </div>
+                <div className="flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-sm tabular-nums">
+                  <Clock3 aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+                  <span>{readOnlySchedule.timeLabel}</span>
+                </div>
               </div>
-              <div className="flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2">
-                <Clock3 aria-hidden="true" className="size-4 shrink-0" />
-                <Label htmlFor={`activity-start-${activity.id}`} className="sr-only">
-                  Začátek aktivity
-                </Label>
-                <Input
-                  id={`activity-start-${activity.id}`}
-                  type="time"
-                  value={draft.startedAt}
-                  disabled={fieldsDisabled}
-                  onChange={(event) => {
-                    const startedAt = event.currentTarget.value;
-                    setDraft((value) => ({ ...value, startedAt }));
-                  }}
-                  onBlur={() => void saveDateAndTime()}
-                  className="h-8 min-w-0 border-0 p-0 shadow-none focus-visible:ring-0"
-                />
-                <span aria-hidden="true">–</span>
-                <Label htmlFor={`activity-end-${activity.id}`} className="sr-only">
-                  Konec aktivity
-                </Label>
-                <Input
-                  id={`activity-end-${activity.id}`}
-                  type="time"
-                  value={draft.endedAt}
-                  disabled={fieldsDisabled}
-                  onChange={(event) => {
-                    const endedAt = event.currentTarget.value;
-                    setDraft((value) => ({ ...value, endedAt }));
-                  }}
-                  onBlur={() => void saveDateAndTime()}
-                  className="h-8 min-w-0 border-0 p-0 shadow-none focus-visible:ring-0"
-                />
-              </div>
-            </div>
 
-            <div className="flex flex-wrap gap-2">
-              <ActivityMultiSelect
-                label="Kategorie"
-                icon={<Tag aria-hidden="true" className="size-4 shrink-0" />}
-                options={categoryOptions}
-                selectedIds={draft.categoryIds}
-                selectedLabels={draft.categoryIds.map(
-                  (id) => categoryById.get(id)?.label ?? `ID ${id}`,
-                )}
-                disabled={fieldsDisabled || categoriesQuery.isPending || categoriesQuery.isError}
-                onSelectionChange={(categoryIds) =>
-                  setDraft((value) => ({ ...value, categoryIds }))
-                }
-                onClose={() => void saveSelection('categoryIds')}
-              />
-              <ActivityMultiSelect
-                label="Štítky"
-                icon={<Tag aria-hidden="true" className="size-4 shrink-0" />}
-                options={tagOptions}
-                selectedIds={draft.tagIds}
-                selectedLabels={draft.tagIds.map((id) => tagNameById.get(id) ?? `ID ${id}`)}
-                disabled={fieldsDisabled || tagsQuery.isPending || tagsQuery.isError}
-                onSelectionChange={(tagIds) => setDraft((value) => ({ ...value, tagIds }))}
-                onClose={() => void saveSelection('tagIds')}
-              />
-            </div>
-            {draft.categoryIds.length > 0 ? (
-              <ul aria-label="Přiřazené kategorie" className="flex flex-wrap gap-2">
-                {draft.categoryIds.map((categoryId) => {
-                  const category = categoryById.get(categoryId);
-                  const label = category?.label ?? `Neznámá kategorie (${categoryId})`;
-                  return (
-                    <li
-                      key={categoryId}
-                      className="bg-muted flex max-w-full min-w-0 items-center gap-1.5 rounded-full py-1 pr-1 pl-2.5 text-sm"
-                    >
-                      <CategoryColorDot color={category?.color} />
-                      <span className="truncate">{label}</span>
-                      {canEdit ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          disabled={fieldsDisabled}
-                          aria-label={`Odebrat kategorii ${label}`}
-                          onClick={() => void removeCategory(categoryId)}
-                          className="shrink-0 rounded-full focus-visible:ring-2"
-                        >
-                          <X aria-hidden="true" className="size-3.5" />
-                        </Button>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
-          </div>
-
-          {categoriesQuery.isError || tagsQuery.isError ? (
-            <p role="alert" className="text-destructive text-sm">
-              {categoriesQuery.error?.message ||
-                tagsQuery.error?.message ||
-                'Kategorie nebo štítky se nepodařilo načíst.'}
-            </p>
-          ) : null}
-
-          <section aria-label="Skupiny, ve kterých je aktivita sdílena" className="grid gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-medium">
-                <UsersRound aria-hidden="true" className="size-4" />
-                Skupiny
-              </h3>
-              {canEdit && activityDetail ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={fieldsDisabled}
-                  onClick={() => setShareOpen(true)}
-                >
-                  Sdílet
-                </Button>
-              ) : null}
-            </div>
-            {activityDetail ? (
-              relatedOrganizationIds.length === 0 ? (
-                <p className="text-muted-foreground text-sm">Aktivita není sdílena ve skupině.</p>
-              ) : organizationsQuery.isPending ? (
-                <p role="status" className="text-muted-foreground text-sm">
-                  Načítám skupiny…
-                </p>
-              ) : organizationsQuery.isError ? (
-                <p role="alert" className="text-destructive text-sm">
-                  {organizationsQuery.error.message || 'Skupiny se nepodařilo načíst.'}
-                </p>
-              ) : (
-                <ul className="flex flex-wrap gap-2">
-                  {relatedOrganizationIds.map((id) => {
-                    const orgName = organizationNameById.get(id) ?? `ID skupiny ${id}`;
-                    const isShared =
-                      id !== activityDetail.organizationId &&
-                      activityDetail.sharedOrganizationIds.includes(id);
-                    return (
+              <div className="space-y-1.5">
+                <h3 className="text-muted-foreground text-xs font-medium">Kategorie</h3>
+                {activityDetail.categories.length > 0 ? (
+                  <ul aria-label="Přiřazené kategorie" className="flex flex-wrap gap-2">
+                    {activityDetail.categories.map((category) => (
                       <li
-                        key={id}
-                        className="flex max-w-full min-w-0 items-center gap-1 rounded-full border py-1 pr-1.5 pl-2.5 text-sm"
+                        key={category.id}
+                        className="bg-muted flex max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-sm"
                       >
-                        <span className="truncate">{orgName}</span>
-                        {canEdit && isShared ? (
+                        <CategoryColorDot color={asCategoryColor(category.color)} />
+                        <span className="truncate">{category.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-muted-foreground text-sm">Žádné kategorie.</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <h3 className="text-muted-foreground text-xs font-medium">Štítky</h3>
+                {activityDetail.tags.length > 0 ? (
+                  <ul aria-label="Přiřazené štítky" className="flex flex-wrap gap-2">
+                    {activityDetail.tags.map((tag) => {
+                      const validColor = asTagColor(tag.color);
+                      return (
+                        <li
+                          key={tag.id}
+                          className="bg-muted flex max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-sm"
+                        >
+                          {validColor ? (
+                            <span
+                              role="img"
+                              aria-label={tagColors[validColor].label}
+                              className="size-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: tagColors[validColor].hex }}
+                            />
+                          ) : null}
+                          <span className="truncate">{tag.name}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-muted-foreground text-sm">Žádné štítky.</p>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {canEdit && activityDetail ? (
+            <>
+              {updateMutation.isPending ? (
+                <p role="status" className="text-muted-foreground flex items-center gap-2 text-sm">
+                  <Spinner />
+                  Ukládám změny…
+                </p>
+              ) : null}
+
+              {warningMessage ? (
+                <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-950">
+                  {warningMessage}
+                </p>
+              ) : null}
+              {errorMessage ? (
+                <p role="alert" className="text-destructive rounded-lg bg-red-50 p-2 text-sm">
+                  {errorMessage}
+                </p>
+              ) : null}
+
+              {organizationId ? (
+                <p className="text-muted-foreground text-sm">
+                  Autor:{' '}
+                  <span className="text-foreground font-medium">
+                    {activityDetail.author.name} {activityDetail.author.surname}
+                  </span>
+                </p>
+              ) : null}
+
+              <div className="grid gap-2">
+                <Label htmlFor={`activity-description-${activity.id}`} className="sr-only">
+                  Popis aktivity
+                </Label>
+                <Textarea
+                  id={`activity-description-${activity.id}`}
+                  value={draft.description}
+                  placeholder="Popis aktivity"
+                  disabled={fieldsDisabled}
+                  maxLength={2000}
+                  onChange={(event) => {
+                    const description = event.currentTarget.value;
+                    setDraft((value) => ({ ...value, description }));
+                    setWarningMessage(undefined);
+                    setErrorMessage(undefined);
+                  }}
+                  onBlur={() => void saveDescription()}
+                  className="min-h-16 resize-y rounded-lg"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2">
+                    <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
+                    <Label htmlFor={`activity-date-${activity.id}`} className="sr-only">
+                      Datum aktivity
+                    </Label>
+                    <Input
+                      id={`activity-date-${activity.id}`}
+                      type="date"
+                      value={draft.date}
+                      disabled={fieldsDisabled}
+                      onChange={(event) => {
+                        const date = event.currentTarget.value;
+                        setDraft((value) => ({ ...value, date }));
+                      }}
+                      onBlur={() => void saveDateAndTime()}
+                      className="h-8 min-w-0 border-0 p-0 shadow-none focus-visible:ring-0"
+                    />
+                  </div>
+                  <div className="flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2">
+                    <Clock3 aria-hidden="true" className="size-4 shrink-0" />
+                    <Label htmlFor={`activity-start-${activity.id}`} className="sr-only">
+                      Začátek aktivity
+                    </Label>
+                    <Input
+                      id={`activity-start-${activity.id}`}
+                      type="time"
+                      value={draft.startedAt}
+                      disabled={fieldsDisabled}
+                      onChange={(event) => {
+                        const startedAt = event.currentTarget.value;
+                        setDraft((value) => ({ ...value, startedAt }));
+                      }}
+                      onBlur={() => void saveDateAndTime()}
+                      className="h-8 min-w-0 border-0 p-0 shadow-none focus-visible:ring-0"
+                    />
+                    <span aria-hidden="true">–</span>
+                    <Label htmlFor={`activity-end-${activity.id}`} className="sr-only">
+                      Konec aktivity
+                    </Label>
+                    <Input
+                      id={`activity-end-${activity.id}`}
+                      type="time"
+                      value={draft.endedAt}
+                      disabled={fieldsDisabled}
+                      onChange={(event) => {
+                        const endedAt = event.currentTarget.value;
+                        setDraft((value) => ({ ...value, endedAt }));
+                      }}
+                      onBlur={() => void saveDateAndTime()}
+                      className="h-8 min-w-0 border-0 p-0 shadow-none focus-visible:ring-0"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <ActivityMultiSelect
+                    label="Kategorie"
+                    icon={<Tag aria-hidden="true" className="size-4 shrink-0" />}
+                    options={categoryOptions}
+                    selectedIds={draft.categoryIds}
+                    selectedLabels={draft.categoryIds.map(
+                      (id) => categoryById.get(id)?.label ?? `ID ${id}`,
+                    )}
+                    disabled={
+                      fieldsDisabled || categoriesQuery.isPending || categoriesQuery.isError
+                    }
+                    onSelectionChange={(categoryIds) =>
+                      setDraft((value) => ({ ...value, categoryIds }))
+                    }
+                    onClose={() => void saveSelection('categoryIds')}
+                  />
+                  <ActivityMultiSelect
+                    label="Štítky"
+                    icon={<Tag aria-hidden="true" className="size-4 shrink-0" />}
+                    options={tagOptions}
+                    selectedIds={draft.tagIds}
+                    selectedLabels={draft.tagIds.map((id) => tagNameById.get(id) ?? `ID ${id}`)}
+                    disabled={fieldsDisabled || tagsQuery.isPending || tagsQuery.isError}
+                    onSelectionChange={(tagIds) => setDraft((value) => ({ ...value, tagIds }))}
+                    onClose={() => void saveSelection('tagIds')}
+                  />
+                </div>
+                {draft.categoryIds.length > 0 ? (
+                  <ul aria-label="Přiřazené kategorie" className="flex flex-wrap gap-2">
+                    {draft.categoryIds.map((categoryId) => {
+                      const category = categoryById.get(categoryId);
+                      const label = category?.label ?? `Neznámá kategorie (${categoryId})`;
+                      return (
+                        <li
+                          key={categoryId}
+                          className="bg-muted flex max-w-full min-w-0 items-center gap-1.5 rounded-full py-1 pr-1 pl-2.5 text-sm"
+                        >
+                          <CategoryColorDot color={category?.color} />
+                          <span className="truncate">{label}</span>
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon-xs"
                             disabled={fieldsDisabled}
-                            aria-label={`Zrušit sdílení se skupinou ${orgName}`}
-                            onClick={() => void unshareOrganization(id)}
+                            aria-label={`Odebrat kategorii ${label}`}
+                            onClick={() => void removeCategory(categoryId)}
                             className="shrink-0 rounded-full focus-visible:ring-2"
                           >
                             <X aria-hidden="true" className="size-3.5" />
                           </Button>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )
-            ) : null}
-          </section>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+              </div>
+
+              {categoriesQuery.isError || tagsQuery.isError ? (
+                <p role="alert" className="text-destructive text-sm">
+                  {categoriesQuery.error?.message ||
+                    tagsQuery.error?.message ||
+                    'Kategorie nebo štítky se nepodařilo načíst.'}
+                </p>
+              ) : null}
+
+              <section aria-label="Skupiny, ve kterých je aktivita sdílena" className="grid gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-2 text-sm font-medium">
+                    <UsersRound aria-hidden="true" className="size-4" />
+                    Skupiny
+                  </h3>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={fieldsDisabled}
+                    onClick={() => setShareOpen(true)}
+                  >
+                    Sdílet
+                  </Button>
+                </div>
+                {relatedOrganizationIds.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">Aktivita není sdílena ve skupině.</p>
+                ) : organizationsQuery.isPending ? (
+                  <p role="status" className="text-muted-foreground text-sm">
+                    Načítám skupiny…
+                  </p>
+                ) : organizationsQuery.isError ? (
+                  <p role="alert" className="text-destructive text-sm">
+                    {organizationsQuery.error.message || 'Skupiny se nepodařilo načíst.'}
+                  </p>
+                ) : (
+                  <ul className="flex flex-wrap gap-2">
+                    {relatedOrganizationIds.map((id) => {
+                      const orgName = organizationNameById.get(id) ?? `ID skupiny ${id}`;
+                      const isShared =
+                        id !== activityDetail.organizationId &&
+                        activityDetail.sharedOrganizationIds.includes(id);
+                      return (
+                        <li
+                          key={id}
+                          className="flex max-w-full min-w-0 items-center gap-1 rounded-full border py-1 pr-1.5 pl-2.5 text-sm"
+                        >
+                          <span className="truncate">{orgName}</span>
+                          {isShared ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              disabled={fieldsDisabled}
+                              aria-label={`Zrušit sdílení se skupinou ${orgName}`}
+                              onClick={() => void unshareOrganization(id)}
+                              className="shrink-0 rounded-full focus-visible:ring-2"
+                            >
+                              <X aria-hidden="true" className="size-3.5" />
+                            </Button>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            </>
+          ) : null}
         </DialogContent>
       </Dialog>
-      {activityDetail ? (
+      {canEdit && activityDetail ? (
         <ShareActivityDialog
           activityId={activity.id}
           activityName={currentActivity.name}

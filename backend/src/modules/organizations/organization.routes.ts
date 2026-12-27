@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../../shared/http/async-handler.js';
 import { requireOrganizationRole } from '../../shared/auth/require-organization-role.js';
 import { activityController } from '../activities/activity.controller.js';
-import { tagController } from '../tags/tag.controller.js';
+import { removeGroupTag, tagController } from '../tags/tag.controller.js';
 import organizationController from './organization.controller.js';
 
 const organizationRouter = Router();
@@ -22,6 +22,11 @@ organizationRouter.put(
   '/:organizationId/tags/:tagId',
   requireOrganizationRole('owner'),
   asyncHandler(tags.update),
+);
+organizationRouter.delete(
+  '/:organizationId/tags/:tagId',
+  requireOrganizationRole('owner'),
+  asyncHandler(removeGroupTag),
 );
 
 organizationRouter.get('/', asyncHandler(organizationController.listOrganizations));

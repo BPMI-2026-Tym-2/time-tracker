@@ -1,8 +1,7 @@
 'use client';
 
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Check, Info, Tag, X } from 'lucide-react';
+import { Check, Tag, X } from 'lucide-react';
 import { tagSchema, type CreateTagRequest } from '@time-tracker/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,14 +14,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { listOwnedOrganizations } from '@/lib/api/organizations';
 import { tagColors } from './tag-colors';
 
 export function CreateTagDialog({
-  userId,
+  organizationId = '',
   onCreate,
 }: {
-  userId: string;
+  organizationId?: string;
   onCreate: (input: CreateTagRequest, organizationId: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -31,18 +29,12 @@ export function CreateTagDialog({
   const submitting = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const id = useId();
-  const ownedGroups = useQuery({
-    queryKey: ['owned-organizations', userId],
-    queryFn: listOwnedOrganizations,
-    enabled: open && Boolean(userId),
-  });
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
 
     const fields = new FormData(event.currentTarget);
-    const organizationId = String(fields.get('organizationId') ?? '');
     const result = tagSchema.createRequest.safeParse({
       name: fields.get('name'),
       description: fields.get('description'),
@@ -141,46 +133,6 @@ export function CreateTagDialog({
                   placeholder="Např. pracovní schůzky, úkoly pro klienty, …"
                   className="min-h-20 rounded-xl border-[#d1d5df] bg-white px-4 py-3"
                 />
-              </div>
-              <div className="bg-muted/55 space-y-2 rounded-xl p-3">
-                <Label htmlFor={`${id}-group`} className="text-base font-bold">
-                  Skupina <span className="text-muted-foreground font-normal">(volitelné)</span>
-                </Label>
-                <select
-                  id={`${id}-group`}
-                  name="organizationId"
-                  defaultValue=""
-                  disabled={saving || ownedGroups.isPending}
-                  aria-describedby={`${id}-group-help`}
-                  className="h-12 w-full rounded-xl border border-[#d1d5df] bg-white px-4 text-sm text-[#141c2e] focus-visible:ring-2 focus-visible:ring-[#50775D]/40 focus-visible:outline-none disabled:opacity-60"
-                >
-                  <option value="">
-                    {ownedGroups.isPending ? 'Načítám skupiny…' : 'Osobní štítek (bez skupiny)'}
-                  </option>
-                  {ownedGroups.data?.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </select>
-                <p id={`${id}-group-help`} className="text-muted-foreground flex gap-2 text-sm">
-                  <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  Pokud nevyberete žádnou skupinu, štítek se bude vztahovat jen k vašim vlastním
-                  aktivitám.
-                </p>
-                {ownedGroups.isError ? (
-                  <p role="alert" className="text-destructive text-sm">
-                    Skupiny se nepodařilo načíst.{' '}
-                    <Button
-                      type="button"
-                      variant="link"
-                      className="h-auto p-0"
-                      onClick={() => void ownedGroups.refetch()}
-                    >
-                      Zkusit znovu
-                    </Button>
-                  </p>
-                ) : null}
               </div>
               <fieldset>
                 <legend className="mb-3 text-base font-bold">Barva štítku</legend>

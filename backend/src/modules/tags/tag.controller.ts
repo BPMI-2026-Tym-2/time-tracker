@@ -5,6 +5,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { sendData } from '../../shared/http/response.js';
 import {
   createTag,
+  deleteGroupTag,
   deletePersonalTag,
   listMemberGroupTags,
   listTags,
@@ -31,6 +32,13 @@ export async function removePersonalTag(request: Request, response: Response) {
   if (!request.user) throw new AppError('Přihlaste se prosím znovu.', 401);
   const { tagId } = tagSchema.detailParams.parse(request.params);
   await deletePersonalTag(request.user.id, tagId);
+  response.status(204).end();
+}
+
+export async function removeGroupTag(request: Request, response: Response) {
+  if (!request.organization) throw new AppError('Nemáte oprávnění v této skupině.', 403);
+  const { tagId } = tagSchema.detailParams.parse(request.params);
+  await deleteGroupTag(request.organization.id, tagId);
   response.status(204).end();
 }
 

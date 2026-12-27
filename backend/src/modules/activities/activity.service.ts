@@ -43,13 +43,51 @@ async function getOwnedActivity(activityId: string, userId: string, organization
   return activity;
 }
 
+async function buildActivityDetailResponse(
+  activity: Awaited<ReturnType<typeof getOwnedActivity>>,
+  viewerUserId: string,
+): Promise<ActivityDetailResponse> {
+  const isAuthor = activity.userId === viewerUserId;
+  const [author, categories, tags] = await Promise.all([
+    activityRepository.findActivityAuthor(activity.userId),
+    activityRepository.findActivityCategories(
+      activity.categoryIds,
+      activity.userId,
+      activity.organizationId,
+    ),
+    activityRepository.findActivityTags(activity.tagIds, activity.userId, activity.organizationId),
+  ]);
+  const categoryById = new Map(
+    categories.map(({ id, name, color }) => [id, { id, name, color: color ?? undefined }]),
+  );
+  const tagById = new Map(tags.map((tag) => [tag.id, tag]));
+
+  return activityMapper.toActivityDetailResponse(activity, {
+    isAuthor,
+    author: author ?? { id: activity.userId, name: 'Neznámý', surname: 'uživatel' },
+    categories: activity.categoryIds.flatMap((id) => {
+      const category = categoryById.get(id);
+      return category ? [category] : [];
+    }),
+    tags: activity.tagIds.flatMap((id) => {
+      const tag = tagById.get(id);
+      return tag ? [tag] : [];
+    }),
+  });
+}
+
 async function getActivityDetail(
   activityId: string,
   userId: string,
   organizationId?: string,
 ): Promise<ActivityDetailResponse> {
-  const activity = await getOwnedActivity(activityId, userId, organizationId);
-  return activityMapper.toActivityDetailResponse(activity);
+  const activity = organizationId
+    ? await activityRepository.findRecorderActivity(activityId, organizationId)
+    : await getOwnedActivity(activityId, userId);
+  if (!activity) {
+    throw new AppError('Aktivita nebyla nalezena.', 404);
+  }
+  return buildActivityDetailResponse(activity, userId);
 }
 
 async function updateActivity(
@@ -85,7 +123,7 @@ async function updateActivity(
     throw new AppError(invalidActivityFieldMessage, 400);
   }
 
-  return activityMapper.toActivityDetailResponse(updated);
+  return buildActivityDetailResponse(updated, userId);
 }
 
 async function deleteActivity(

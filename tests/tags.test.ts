@@ -118,9 +118,18 @@ describe('Vytvoření a načtení štítků (MongoDB)', () => {
 
     const categories = await request('/api/categories', owner);
     assert.equal(categories.status, 200);
-    assert.deepEqual(categorySchema.listResponse.parse(await categories.json()).items, [
-      savedCategory,
-    ]);
+    const listedCategories = categorySchema.listResponse.parse(await categories.json()).items;
+    assert.deepEqual(
+      listedCategories.filter((item) => item.organizationId === null),
+      [savedCategory],
+    );
+    const createdGroupCategory = listedCategories.find((item) => item.organizationId === id);
+    assert.ok(createdGroupCategory);
+    assert.equal(createdGroupCategory.name, categoryName);
+    assert.equal(createdGroupCategory.color, 'purple');
+    assert.equal(createdGroupCategory.icon, 'folder');
+    assert.equal(createdGroupCategory.useTags, false);
+    assert.deepEqual(createdGroupCategory.tags, []);
 
     const group = await request(`/api/organizations/${id}`, owner);
     assert.equal(group.status, 200);

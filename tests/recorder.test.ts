@@ -111,6 +111,7 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
           name: 'Shared',
           userId: outsider.userId,
           startedAt: new Date('2026-11-16T08:00:00Z'),
+          description: 'Tajný popis autora',
           sharedOrganizationIds: [organizationId],
           categoryIds: ['work'],
           tagIds: ['planning'],
@@ -176,6 +177,10 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       ...personal,
       organizationId: null,
       sharedOrganizationIds: [],
+      isAuthor: true,
+      author: { id: userIds[0], name: 'Test', surname: 'Recorder' },
+      categories: [],
+      tags: [],
     });
 
     const groupResponse = await fetch(baseURL + groupDetail, { headers });
@@ -184,6 +189,30 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       ...group,
       organizationId,
       sharedOrganizationIds: [organizationId],
+      isAuthor: true,
+      author: { id: userIds[0], name: 'Test', surname: 'Recorder' },
+      categories: [],
+      tags: [],
+    });
+
+    const sharedResponse = await fetch(`${baseURL}${groupPath}/${shared.id}`, { headers });
+    assert.equal(sharedResponse.status, 200);
+    const sharedBody = await sharedResponse.json();
+    assert.equal('description' in sharedBody, false);
+    assert.deepEqual(activitySchema.detailResponse.parse(sharedBody), {
+      id: shared.id,
+      name: shared.name,
+      ...(shared.recurrence && { recurrence: shared.recurrence }),
+      startedAt: shared.startedAt,
+      endedAt: shared.endedAt,
+      categoryIds: shared.categoryIds,
+      tagIds: shared.tagIds,
+      organizationId: null,
+      sharedOrganizationIds: [organizationId],
+      isAuthor: false,
+      author: { id: userIds[2], name: 'Test', surname: 'Recorder' },
+      categories: [],
+      tags: [],
     });
 
     assert.equal((await fetch(baseURL + personalDetail)).status, 401);
@@ -192,7 +221,6 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       404,
     );
     assert.equal((await fetch(`${baseURL}${personalPath}/${group.id}`, { headers })).status, 404);
-    assert.equal((await fetch(`${baseURL}${groupPath}/${shared.id}`, { headers })).status, 404);
     assert.equal(
       (await fetch(baseURL + groupDetail, { headers: { Cookie: outsiderCookie } })).status,
       403,
@@ -371,11 +399,32 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       categoryIds: [category.id],
       tagIds: [tag.id],
       sharedOrganizationIds: [organizationId],
+      categories: [
+        { id: category.id, name: category.name, ...(category.color && { color: category.color }) },
+      ],
+      tags: [{ id: tag.id, name: tag.name, color: tag.color }],
     });
     assert.ok((await readRecorder(groupPath)).items.some(({ id }) => id === activity.id));
     const shared = await fetch(baseURL + sharedPath, { headers });
     assert.equal(shared.status, 200);
     assert.deepEqual(activitySchema.detailResponse.parse(await shared.json()), saved);
+
+    const sharedForOwner = await fetch(baseURL + sharedPath, { headers: { Cookie: ownerCookie } });
+    assert.equal(sharedForOwner.status, 200);
+    const sharedForOwnerBody = await sharedForOwner.json();
+    assert.equal('description' in sharedForOwnerBody, false);
+    const sharedForOwnerDetail = activitySchema.detailResponse.parse(sharedForOwnerBody);
+    assert.equal(sharedForOwnerDetail.isAuthor, false);
+    assert.equal(sharedForOwnerDetail.description, undefined);
+    assert.deepEqual(sharedForOwnerDetail.author, {
+      id: userId,
+      name: 'Test',
+      surname: 'Recorder',
+    });
+    assert.deepEqual(sharedForOwnerDetail.categories, [
+      { id: category.id, name: category.name, ...(category.color && { color: category.color }) },
+    ]);
+    assert.deepEqual(sharedForOwnerDetail.tags, [{ id: tag.id, name: tag.name, color: tag.color }]);
 
     const invalidPatches = [
       {},
@@ -425,6 +474,8 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       categoryIds: [],
       tagIds: [],
       sharedOrganizationIds: [],
+      categories: [],
+      tags: [],
     });
     assert.equal((await fetch(baseURL + sharedPath, { headers })).status, 404);
     assert.ok((await readRecorder(groupPath)).items.every(({ id }) => id !== activity.id));

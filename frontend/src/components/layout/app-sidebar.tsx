@@ -4,17 +4,18 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { BookOpen, Info, LayoutGrid, Settings, Tag, UserRound, Users } from 'lucide-react';
 
-const mainLinks = [
-  { href: '/overview', label: 'Přehled', icon: BookOpen },
-  { href: '/groups', label: 'Skupiny', icon: Users },
-  { href: '/categories', label: 'Kategorie', icon: LayoutGrid },
-  { href: '/tags', label: 'Štítky', icon: Tag },
-  { href: '/myaccount', label: 'Můj účet', icon: UserRound },
-];
-
 export function AppSidebar() {
   const pathname = usePathname();
   const groupPath = pathname.match(/^\/groups\/[^/]+/)?.[0];
+  const categoriesHref = groupPath ? `${groupPath}/categories` : '/categories';
+  const tagsHref = groupPath ? `${groupPath}/tags` : '/tags';
+  const mainLinks = [
+    { href: '/overview', label: 'Přehled', icon: BookOpen },
+    { href: '/groups', label: 'Skupiny', icon: Users },
+    { href: categoriesHref, label: 'Kategorie', icon: LayoutGrid },
+    { href: tagsHref, label: 'Štítky', icon: Tag },
+    { href: '/myaccount', label: 'Můj účet', icon: UserRound },
+  ];
   const links = groupPath
     ? [
         ...mainLinks,
@@ -31,7 +32,11 @@ export function AppSidebar() {
       >
         {links.map(({ href, label, icon: Icon }) => {
           const isActive =
-            pathname === href || (href === '/categories' && pathname.startsWith('/categories/'));
+            pathname === href ||
+            (href === '/categories' && pathname.startsWith('/categories/')) ||
+            (Boolean(groupPath) &&
+              href === `${groupPath}/categories` &&
+              pathname.startsWith(`${groupPath}/categories/`));
           const isGroupSection = href === '/groups' && Boolean(groupPath);
 
           return (

@@ -195,8 +195,19 @@ function insertOrganizationTags(
   });
 }
 
+function insertOrganizationCategories(
+  organizationId: string,
+  categories: Prisma.CategoryCreateWithoutOrganizationInput[],
+) {
+  return prisma.organization.update({
+    where: { id: organizationId },
+    data: { categoryModels: { create: categories } },
+  });
+}
+
 const organizationRepository = {
   insertOrganizationTags,
+  insertOrganizationCategories,
   findMember,
   transferOwnership,
   findOrganizationById,

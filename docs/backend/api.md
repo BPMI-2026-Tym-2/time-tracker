@@ -25,14 +25,16 @@ JSON požadavek obsahuje `name` (1 až 200 znaků po oříznutí), `startedAt` a
 `endedAt` (ISO 8601 s časovou zónou). Konec musí být po začátku. Odpověď `201`
 obsahuje uloženou aktivitu ve stejném formátu jako položka seznamu.
 
-### Detail vlastní aktivity
+### Detail aktivity
 
 - `GET /api/users/activities/:activityId` vrací detail vlastní aktivity z osobního záznamníku.
-- `GET /api/organizations/:organizationId/activities/:activityId` vrací detail vlastní aktivity uložené ve skupině nebo s ní sdílené. Vyžaduje členství ve skupině.
+- `GET /api/organizations/:organizationId/activities/:activityId` vrací detail libovolné aktivity uložené ve skupině nebo s ní sdílené. Vyžaduje členství ve skupině.
 
 Odpověď `200` obsahuje stejná pole jako položka seznamu a navíc `organizationId`
-(`null` pro osobní aktivitu) a `sharedOrganizationIds`. Pro cizí aktivitu
-nebo ID mimo vybraný záznamník vrací API `404`.
+(`null` pro osobní aktivitu), `sharedOrganizationIds`, `isAuthor`,
+`author` (`{ id, name, surname }`), vyřešené `categories` a `tags` (`{ id, name, color? }`).
+Pokud volající není autorem aktivity (`isAuthor: false`), odpověď **neobsahuje `description`**
+(pole je vynecháno). Pro ID mimo vybraný záznamník vrací API `404`.
 
 Stejné cesty přijímají `PATCH` pro automatické uložení úprav. Požadavek obsahuje
 alespoň jedno z polí `name`, `description`, `startedAt`, `endedAt`,
@@ -77,6 +79,7 @@ obsahuje aktivitu ve stejném formátu jako položka seznamu.
 - `POST /api/organizations/:organizationId/tags` vytvoří štítek ve skupině. Přístup má pouze vlastník skupiny (`owner`).
 - `PUT /api/users/tags/:tagId` upraví osobní štítek přihlášeného uživatele.
 - `PUT /api/organizations/:organizationId/tags/:tagId` upraví štítek ve skupině. Přístup má pouze vlastník skupiny (`owner`).
+- `DELETE /api/organizations/:organizationId/tags/:tagId` odstraní štítek ze skupiny a odpojí ho ze souvisejících aktivit i kategorií. Přístup má pouze vlastník skupiny (`owner`). Odpověď je `204`.
 
 Požadavek na úpravu obsahuje povinná pole `name` a `color` a nepovinné pole
 `description`. Vynechaný nebo prázdný popis se smaže. Odpověď `200` vrací
