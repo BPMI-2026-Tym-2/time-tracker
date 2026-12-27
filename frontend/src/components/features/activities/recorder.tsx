@@ -98,6 +98,15 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
   const isCurrentWeek = isSameWeek(weekStart, new Date(), weekOptions);
   const weekEnd = addDays(weekStart, 6);
   const weekLabel = `${format(weekStart, weekStart.getFullYear() === weekEnd.getFullYear() ? 'd. M.' : 'd. M. yyyy')} – ${format(weekEnd, 'd. M. yyyy')}`;
+  const emptyMessage =
+    !isPending && !isError && activities.length === 0
+      ? search
+        ? 'Filtru neodpovídají žádné aktivity.'
+        : data?.hasActivities
+          ? 'V tomto týdnu nejsou žádné aktivity.'
+          : 'Zatím tu nejsou žádné aktivity.'
+      : undefined;
+  const hasNoFilterMatches = !isPending && !isError && Boolean(search) && activities.length === 0;
 
   function openDialog(date: Date, trigger: HTMLButtonElement) {
     setDraft({ date, trigger });
@@ -125,13 +134,25 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
 
   return (
     <section aria-label={title} className="bg-card min-w-0">
-      <h2
-        ref={recorderHeading}
-        tabIndex={-1}
-        className="text-foreground mb-2 text-lg font-semibold focus-visible:outline-none"
-      >
-        {title}
-      </h2>
+      <div className="mb-2 flex min-h-7 items-center justify-between gap-3">
+        <h2
+          ref={recorderHeading}
+          tabIndex={-1}
+          className="text-foreground shrink-0 text-lg leading-7 font-semibold focus-visible:outline-none"
+        >
+          {title}
+        </h2>
+        {view === 'calendar' && emptyMessage ? (
+          <p
+            role="status"
+            aria-live="polite"
+            title={emptyMessage}
+            className="font-figtree min-w-0 truncate rounded-[10px] border border-[#ECDFCA] bg-[#F9F7F1] px-3 py-0.5 text-xs leading-5 font-medium text-[#1C3123]/80"
+          >
+            {emptyMessage}
+          </p>
+        ) : null}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
         <Button
           ref={addButton}
@@ -228,8 +249,14 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
                 id="recorder-activity-filter"
                 type="search"
                 value={filter}
+                aria-describedby={hasNoFilterMatches ? 'recorder-activity-filter-empty' : undefined}
                 onChange={(event) => setFilter(event.currentTarget.value)}
               />
+              {hasNoFilterMatches ? (
+                <p id="recorder-activity-filter-empty" className="text-muted-foreground text-xs">
+                  Filtru neodpovídají žádné aktivity.
+                </p>
+              ) : null}
               {search && (
                 <Button type="button" variant="outline" size="sm" onClick={() => setFilter('')}>
                   Zrušit filtr
@@ -253,35 +280,30 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
           <Spinner />
           <span className="sr-only">Načítám aktivity…</span>
         </div>
+      ) : view === 'calendar' ? (
+        <ActivityCalendar
+          key={JSON.stringify([userId, organizationId, weekStart.getTime(), Boolean(draft)])}
+          weekStart={weekStart}
+          activities={activities}
+          onActivitySelect={(activity, trigger) =>
+            setSelectedActivity({ activity: activity.seriesActivity ?? activity, trigger })
+          }
+          expanded
+          quickCreate={userId && !draft ? { userId, organizationId } : undefined}
+        />
+      ) : emptyMessage ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="text-muted-foreground border-border border-b px-5 py-6 text-sm"
+        >
+          {emptyMessage}
+        </p>
       ) : (
-        <>
-          {activities.length === 0 ? (
-            <p className="text-muted-foreground border-border border-b px-4 py-3 text-sm">
-              {search
-                ? 'Filtru neodpovídají žádné aktivity.'
-                : data.hasActivities
-                  ? 'V tomto týdnu nejsou žádné aktivity.'
-                  : 'Zatím tu nejsou žádné aktivity.'}
-            </p>
-          ) : null}
-          {view === 'calendar' ? (
-            <ActivityCalendar
-              key={JSON.stringify([userId, organizationId, weekStart.getTime(), Boolean(draft)])}
-              weekStart={weekStart}
-              activities={activities}
-              onActivitySelect={(activity, trigger) =>
-                setSelectedActivity({ activity: activity.seriesActivity ?? activity, trigger })
-              }
-              expanded
-              quickCreate={userId && !draft ? { userId, organizationId } : undefined}
-            />
-          ) : (
-            <ActivityList
-              activities={activities}
-              onActivitySelect={(activity, trigger) => setSelectedActivity({ activity, trigger })}
-            />
-          )}
-        </>
+        <ActivityList
+          activities={activities}
+          onActivitySelect={(activity, trigger) => setSelectedActivity({ activity, trigger })}
+        />
       )}
       {draft && userId ? (
         <AddActivityDialog
