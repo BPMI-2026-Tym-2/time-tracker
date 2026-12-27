@@ -319,7 +319,7 @@ describe('Úprava štítku (MongoDB)', () => {
     assert.ok(sameNameTags.every(({ organizationName }) => organizationName === 'Turistika'));
   });
 
-  test('souběžné vytvoření kategorií využije jeden štítek a zachová obě přiřazení', async () => {
+  test('při souběžném vytvoření kategorií získá nový štítek pouze jedna', async () => {
     const responses = await Promise.all(
       ['Turistika', 'Běh'].map((name, index) =>
         request('POST', '/api/categories', owner, {
@@ -331,17 +331,16 @@ describe('Úprava štítku (MongoDB)', () => {
         }),
       ),
     );
-    assert.deepEqual(
-      responses.map(({ status }) => status),
-      [201, 201],
+    const [created, conflict] = responses.sort((a, b) => a.status - b.status);
+    assert.equal(created.status, 201);
+    assert.equal(conflict.status, 409);
+    assert.equal((await conflict.json()).error, 'Vybraný štítek je již přiřazen k jiné kategorii.');
+    const category = categorySchema.categoryResponse.parse(await created.json());
+    assert.equal(category.tags.length, 1);
+    assert.equal(
+      await prisma.category.count({ where: { tagIds: { has: category.tags[0].id } } }),
+      1,
     );
-    const [first, second] = await Promise.all(
-      responses.map(async (response) =>
-        categorySchema.categoryResponse.parse(await response.json()),
-      ),
-    );
-    assert.equal(first.tags.length, 1);
-    assert.deepEqual(second.tags, first.tags);
     const duplicate = await request('POST', personalPath, owner, { name: 'Společný štítek' });
     assert.equal(duplicate.status, 409);
   });
