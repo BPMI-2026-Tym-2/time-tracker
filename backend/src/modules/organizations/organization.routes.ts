@@ -15,12 +15,12 @@ organizationRouter.get(
 );
 organizationRouter.post(
   '/:organizationId/tags',
-  requireOrganizationRole('owner', 'member'),
+  requireOrganizationRole('owner'),
   asyncHandler(tags.create),
 );
 organizationRouter.put(
   '/:organizationId/tags/:tagId',
-  requireOrganizationRole('owner', 'member'),
+  requireOrganizationRole('owner'),
   asyncHandler(tags.update),
 );
 

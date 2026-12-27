@@ -7,6 +7,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { type CreateTagRequest } from '@time-tracker/shared';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { listOwnedOrganizations } from '@/lib/api/organizations';
 import {
   createTag,
   listGroupTags,
@@ -63,6 +64,13 @@ function TagList({
     queryKey: groupQueryKey,
     queryFn: ({ signal }) => listGroupTags(signal),
   });
+  const hasGroupTags = (groupTags.data?.items.length ?? 0) > 0;
+  const ownedGroups = useQuery({
+    queryKey: ['owned-organizations', userId],
+    queryFn: listOwnedOrganizations,
+    enabled: Boolean(userId) && hasGroupTags,
+  });
+  const ownedOrganizationIds = new Set((ownedGroups.data ?? []).map(({ id }) => id));
 
   const items: EditableTag[] = [
     ...(tags.data?.items.map((tag) => ({ ...tag, organizationId: null, organizationName: null })) ??
@@ -71,12 +79,23 @@ function TagList({
   ].sort((a, b) => a.name.localeCompare(b.name, 'cs'));
 
   const createMutation = useMutation({
-    mutationFn: (input: CreateTagRequest) => createTag('', input),
+    mutationFn: ({ input, organizationId }: { input: CreateTagRequest; organizationId: string }) =>
+      createTag(organizationId, input),
   });
 
-  async function save(input: CreateTagRequest) {
-    const result = await createMutation.mutateAsync(input);
+  async function save(input: CreateTagRequest, organizationId: string) {
+    const result = await createMutation.mutateAsync({ input, organizationId });
     if (!result.tag) throw new Error('Štítek s tímto názvem již existuje');
+
+    if (organizationId) {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: groupQueryKey }),
+        queryClient.invalidateQueries({ queryKey: ['tags'] }),
+        queryClient.invalidateQueries({ queryKey: ['organizations', organizationId] }),
+      ]);
+      return;
+    }
+
     const tag: PersonalTagResponse = { ...result.tag, noteCount: 0 };
     await queryClient.cancelQueries({ queryKey: personalQueryKey });
     queryClient.setQueryData<{ items: PersonalTagResponse[] }>(personalQueryKey, (current) => {
@@ -86,13 +105,21 @@ function TagList({
         ),
       };
     });
-    void queryClient.invalidateQueries({ queryKey: ['tags', userId] });
+    void queryClient.invalidateQueries({ queryKey: ['tags'] });
   }
 
   return (
     <main className="w-full min-w-0 space-y-6 p-6 md:p-8">
       <h1 className="font-heading text-foreground text-3xl font-bold tracking-tight">Štítky</h1>
-      <CreateTagDialog onCreate={save} />
+      <CreateTagDialog userId={userId} onCreate={save} />
+      {hasGroupTags && ownedGroups.isError ? (
+        <p role="alert" className="text-destructive text-sm">
+          Nepodařilo se ověřit oprávnění ke správě skupinových štítků.{' '}
+          <Button variant="link" onClick={() => void ownedGroups.refetch()}>
+            Zkusit znovu
+          </Button>
+        </p>
+      ) : null}
       {tags.isPending || groupTags.isPending ? (
         <div role="status" className="flex justify-center p-6">
           <Spinner />
@@ -146,17 +173,19 @@ function TagList({
                   </Button>
                 )}
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full"
-                aria-label={`Upravit štítek ${tag.name}`}
-                aria-haspopup="dialog"
-                onClick={() => setEditingTag(tag)}
-              >
-                <Pencil aria-hidden="true" /> Upravit
-              </Button>
+              {tag.organizationId === null || ownedOrganizationIds.has(tag.organizationId) ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  aria-label={`Upravit štítek ${tag.name}`}
+                  aria-haspopup="dialog"
+                  onClick={() => setEditingTag(tag)}
+                >
+                  <Pencil aria-hidden="true" /> Upravit
+                </Button>
+              ) : null}
             </li>
           ))}
         </ul>

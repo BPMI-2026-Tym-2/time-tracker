@@ -72,7 +72,13 @@ describe('Odstranění štítku (MongoDB)', () => {
       data: { id: groupId, name: 'Turistika', slug: groupId, createdAt: new Date() },
     });
     await prisma.member.create({
-      data: { id: randomUUID(), userId: users[0], organizationId: groupId, createdAt: new Date() },
+      data: {
+        id: randomUUID(),
+        userId: users[0],
+        organizationId: groupId,
+        role: 'owner',
+        createdAt: new Date(),
+      },
     });
   });
 

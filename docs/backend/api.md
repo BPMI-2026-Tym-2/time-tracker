@@ -73,8 +73,10 @@ obsahuje aktivitu ve stejném formátu jako položka seznamu.
 ## Štítky
 
 - `GET /api/users/group-tags` vrací štítky dostupné v přehledu uživatele. Každá položka obsahuje `organizationId` a `organizationName`.
+- `GET /api/organizations/:organizationId/tags` vrací štítky skupiny pro zakladatele i členy skupiny.
+- `POST /api/organizations/:organizationId/tags` vytvoří štítek ve skupině. Přístup má pouze vlastník skupiny (`owner`).
 - `PUT /api/users/tags/:tagId` upraví osobní štítek přihlášeného uživatele.
-- `PUT /api/organizations/:organizationId/tags/:tagId` upraví štítek ve skupině, ve které je přihlášený uživatel zakladatelem nebo členem.
+- `PUT /api/organizations/:organizationId/tags/:tagId` upraví štítek ve skupině. Přístup má pouze vlastník skupiny (`owner`).
 
 Požadavek na úpravu obsahuje povinná pole `name` a `color` a nepovinné pole
 `description`. Vynechaný nebo prázdný popis se smaže. Odpověď `200` vrací
