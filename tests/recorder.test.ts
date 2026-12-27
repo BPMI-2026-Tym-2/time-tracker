@@ -626,4 +626,99 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     const stored = await prisma.activity.findUniqueOrThrow({ where: { id: activity.id } });
     assert.deepEqual(stored.categoryIds, [sport.id]);
   });
+
+  test('odstraní jednotlivou i všechny kategorie z osobní i skupinové aktivity', async () => {
+    const userId = userIds[0];
+    const [work, sport, groupWork, groupSport, tag] = await Promise.all([
+      prisma.category.create({ data: { userId, name: 'Práce odstranit', color: 'green' } }),
+      prisma.category.create({ data: { userId, name: 'Sport odstranit', color: 'blue' } }),
+      prisma.category.create({
+        data: { organizationId, name: 'Skupina A', color: 'green' },
+      }),
+      prisma.category.create({
+        data: { organizationId, name: 'Skupina B', color: 'blue' },
+      }),
+      prisma.personalTag.create({
+        data: {
+          userId,
+          name: 'Zachovaný štítek',
+          normalizedName: 'zachovaný štítek',
+          color: 'purple',
+        },
+      }),
+    ]);
+
+    const personal = await prisma.activity.create({
+      data: {
+        userId,
+        name: 'Osobní s kategoriemi',
+        description: 'Původní popis',
+        startedAt: '2026-12-13T09:00:00Z',
+        endedAt: '2026-12-13T10:00:00Z',
+        categoryIds: [work.id, sport.id],
+        tagIds: [tag.id],
+      },
+    });
+    const personalDetail = `${personalPath}/${personal.id}`;
+
+    const removedOne = await patchActivity(personalDetail, { categoryIds: [sport.id] });
+    assert.equal(removedOne.status, 200);
+    const afterOne = activitySchema.detailResponse.parse(await removedOne.json());
+    assert.deepEqual(afterOne.categoryIds, [sport.id]);
+    assert.equal(afterOne.name, 'Osobní s kategoriemi');
+    assert.equal(afterOne.description, 'Původní popis');
+    assert.deepEqual(afterOne.tagIds, [tag.id]);
+    assert.deepEqual(
+      (await readRecorder(personalPath)).items.find(({ id }) => id === personal.id)?.categoryIds,
+      [sport.id],
+    );
+
+    const removedAll = await patchActivity(personalDetail, { categoryIds: [] });
+    assert.equal(removedAll.status, 200);
+    assert.deepEqual(activitySchema.detailResponse.parse(await removedAll.json()).categoryIds, []);
+    assert.deepEqual(
+      (await readRecorder(personalPath)).items.find(({ id }) => id === personal.id)?.categoryIds,
+      [],
+    );
+
+    const groupActivity = await prisma.activity.create({
+      data: {
+        userId,
+        organizationId,
+        name: 'Skupinová s kategoriemi',
+        startedAt: '2026-12-13T11:00:00Z',
+        endedAt: '2026-12-13T12:00:00Z',
+        categoryIds: [groupWork.id, groupSport.id],
+      },
+    });
+    const groupDetail = `${groupPath}/${groupActivity.id}`;
+
+    assert.equal((await patchActivity(personalDetail, { categoryIds: [] }, '')).status, 401);
+    assert.equal(
+      (await patchActivity(personalDetail, { categoryIds: [] }, ownerCookie)).status,
+      404,
+    );
+    assert.equal(
+      (await patchActivity(groupDetail, { categoryIds: [] }, outsiderCookie)).status,
+      403,
+    );
+
+    const groupRemovedOne = await patchActivity(groupDetail, { categoryIds: [groupSport.id] });
+    assert.equal(groupRemovedOne.status, 200);
+    assert.deepEqual(
+      activitySchema.detailResponse.parse(await groupRemovedOne.json()).categoryIds,
+      [groupSport.id],
+    );
+
+    const groupRemovedAll = await patchActivity(groupDetail, { categoryIds: [] });
+    assert.equal(groupRemovedAll.status, 200);
+    assert.deepEqual(
+      activitySchema.detailResponse.parse(await groupRemovedAll.json()).categoryIds,
+      [],
+    );
+    assert.deepEqual(
+      (await readRecorder(groupPath)).items.find(({ id }) => id === groupActivity.id)?.categoryIds,
+      [],
+    );
+  });
 });
