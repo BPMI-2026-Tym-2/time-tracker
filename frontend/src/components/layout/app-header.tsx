@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { AccountMenu } from '@/components/layout/account-menu';
+import { ActivityTimer } from '@/components/features/activities/activity-timer';
 import { NotificationInbox } from '@/components/features/notifications/notification-inbox';
 
 export function AppHeader() {
@@ -42,7 +43,9 @@ export function AppHeader() {
         </span>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 sm:gap-4">
+        <ActivityTimer />
+
         <NotificationInbox />
 
         <AccountMenu />

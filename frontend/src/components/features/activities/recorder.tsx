@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { addDays, addWeeks, format, isSameWeek, setHours, startOfDay, startOfWeek } from 'date-fns';
-import { ChevronLeft, ChevronRight, Grid2X2, List, Play, Square } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Grid2X2, List } from 'lucide-react';
 import type { ActivityResponse } from '@time-tracker/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,7 +84,6 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
     trigger: HTMLButtonElement;
   }>();
   const [filter, setFilter] = useState('');
-  const [timerStart, setTimerStart] = useState<Date>();
   const addButton = useRef<HTMLButtonElement>(null);
   const { data, isPending, isError, refetch } = useActivities(
     userId,
@@ -238,34 +237,6 @@ export function Recorder({ organizationId }: { organizationId?: string }) {
               )}
             </PopoverContent>
           </Popover>
-
-          <Button
-            type="button"
-            variant="outline"
-            className={cn(toolbarButton, 'min-w-14', timerStart && 'bg-[#b19a72]')}
-            disabled={!userId || Boolean(draft)}
-            aria-label={timerStart ? 'Zastavit měření času' : 'Spustit měření času'}
-            title={
-              timerStart
-                ? `Zastavit měření od ${format(timerStart, 'H:mm')}`
-                : 'Spustit měření času'
-            }
-            onClick={(event) => {
-              const now = new Date();
-              if (timerStart && now > timerStart) {
-                setDraft({ date: timerStart, endedAt: now, trigger: event.currentTarget });
-                setTimerStart(undefined);
-              } else {
-                setTimerStart(now);
-              }
-            }}
-          >
-            {timerStart ? (
-              <Square aria-hidden="true" fill="currentColor" />
-            ) : (
-              <Play aria-hidden="true" fill="currentColor" />
-            )}
-          </Button>
         </div>
       </div>
       {isError ? (
