@@ -16,7 +16,7 @@ import { findScopedTagsByIds } from '../tags/tag.repository.js';
 import {
   findCategories,
   findCategoryAccess,
-  findCategoryUsingTags,
+  claimCategoryTags,
   insertCategory,
   removeShadowedCategoryName,
   updateCategoryById,
@@ -74,24 +74,17 @@ export async function deleteCategory(userId: string, id: string) {
 }
 
 export async function createCategory(userId: string, input: CreateCategoryRequest) {
-  const tagNames = input.useTags === false ? [] : (input.tagNames ?? []);
+  const hasNames = input.useTags !== false && Boolean(input.tagNames?.length);
+  const hasTags = hasNames || (input.useTags !== false && Boolean(input.tagIds?.length));
   for (let attempt = 1; ; attempt++) {
     try {
       const { category, tags } = await insertCategory(userId, input);
       return toCategoryResponse(category, tags);
     } catch (error) {
-      // Restart the transaction so it can reuse the tag committed by another request.
-      if (
-        !tagNames.length ||
-        !isPrismaError(error) ||
-        (error.code !== 'P2002' && error.code !== 'P2034')
-      ) {
-        throw error;
-      }
-      if (attempt === 3) {
-        if (error.code === 'P2002') throw new AppError(duplicateTagNameMessage, 409);
-        throw error;
-      }
+      if (!isPrismaError(error)) throw error;
+      if (error.code === 'P2034' && hasTags && attempt < 3) continue;
+      if (error.code !== 'P2002' || !hasNames) throw error;
+      if (attempt === 3) throw new AppError(duplicateTagNameMessage, 409);
     }
   }
 }
@@ -128,12 +121,7 @@ export async function updateCategory(userId: string, id: string, input: UpdateCa
         }
 
         const added = ids.filter((tagId) => !category.tagIds.includes(tagId));
-        if (
-          added.length &&
-          (await findCategoryUsingTags(tx, userId, category.organizationId, added))
-        ) {
-          throw new AppError('Vybraný štítek je již přiřazen k jiné kategorii.', 409);
-        }
+        await claimCategoryTags(tx, userId, category.organizationId, added);
 
         const updated = await updateCategoryById(tx, id, {
           ...fields,

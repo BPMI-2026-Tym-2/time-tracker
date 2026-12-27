@@ -1,5 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { duplicateCategoryName, type CreateCategoryRequest } from '@time-tracker/shared';
+import {
+  assignedTagError,
+  duplicateCategoryName,
+  type CreateCategoryRequest,
+} from '@time-tracker/shared';
 import { prisma } from '../../db/prisma.js';
 import { isPrismaError } from '../../db/prisma-errors.js';
 import { AppError } from '../../shared/errors/app-error.js';
@@ -79,6 +84,28 @@ export function findCategoryUsingTags(
     },
     select: { id: true },
   });
+}
+
+export async function claimCategoryTags(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  organizationId: string | null,
+  tagIds: string[],
+) {
+  if (!tagIds.length) return;
+  if (await findCategoryUsingTags(tx, userId, organizationId, tagIds)) {
+    throw new AppError(assignedTagError, 409);
+  }
+
+  // Zápisy do různých kategorií nekolidují. Změna verze stejného štítku
+  // vynutí při souběhu opakování transakce s novou kontrolou přiřazení.
+  const id = { in: tagIds };
+  const data = { assignmentVersion: randomUUID() };
+  if (organizationId) {
+    await tx.tag.updateMany({ where: { organizationId, id }, data });
+  } else {
+    await tx.personalTag.updateMany({ where: { userId, id }, data });
+  }
 }
 
 export function updateCategoryById(
@@ -198,6 +225,7 @@ export async function insertCategory(userId: string, input: CreateCategoryReques
       }
     }
     if (ids.length > 100) throw new AppError('Můžete přidat nejvýše 100 štítků.', 400);
+    await claimCategoryTags(tx, userId, organizationId ?? null, ids);
     try {
       const category = await tx.category.create({
         data: {

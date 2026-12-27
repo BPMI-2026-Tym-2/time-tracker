@@ -5,6 +5,7 @@ export const emptyCategoryName = 'Pole pro název kategorie je prázdné.';
 export const categorySaveError = 'Při ukládání kategorie nastala chyba.';
 export const blankCategoryEditName = 'Název kategorie nesmí být prázdný.';
 export const missingCategoryEditData = 'Chybějící povinné údaje.';
+export const assignedTagError = 'Vybraný štítek je již přiřazen k jiné kategorii.';
 export const duplicateCategoryName = 'Kategorie s tímto názvem již ve skupině existuje.';
 export const categoryEditSaveError = 'Chyba při ukládání změn kategorie.';
 
