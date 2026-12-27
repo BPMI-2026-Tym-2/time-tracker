@@ -24,9 +24,11 @@ FROM node:22-slim
 WORKDIR /app
 ENV NODE_ENV=production
 
-COPY --from=build /app/frontend/.next/standalone ./
-COPY --from=build /app/frontend/.next/static ./frontend/.next/static
-COPY --from=build /app/frontend/public ./frontend/public
+COPY --from=build --chown=node:node /app/frontend/.next/standalone ./
+COPY --from=build --chown=node:node /app/frontend/.next/static ./frontend/.next/static
+COPY --from=build --chown=node:node /app/frontend/public ./frontend/public
+RUN mkdir -p frontend/.next/cache && chown -R node:node frontend/.next/cache
 
+USER node
 EXPOSE 3000
 CMD ["node", "frontend/server.js"]

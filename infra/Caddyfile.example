@@ -1,0 +1,24 @@
+# Volitelná šablona reverse proxy (Caddy) pro budoucí nasazení na vlastní doménu.
+#
+# Výhoda jedné domény:
+# frontend/src/proxy.ts kontroluje přítomnost cookie `better-auth.session_token`
+# (na HTTPS `__Secure-better-auth.session_token`). Pokud běží frontend i backend
+# pod stejnou doménou (/api/* -> backend, /* -> frontend), cookie funguje bez
+# cross-domain omezení a CORS problémů.
+#
+# Při použití této šablony nastavte v .env:
+#   CORS_ORIGIN=https://tracker.example.com
+#   BETTER_AUTH_URL=https://tracker.example.com
+#   NEXT_PUBLIC_API_URL=https://tracker.example.com
+#
+# Caddy automaticky zajistí TLS certifikát (Let's Encrypt).
+
+tracker.example.com {
+	handle /api/* {
+		reverse_proxy backend:3001
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
