@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useRef, type FormEvent } from 'react';
-import { addDays, format } from 'date-fns';
+import { addDays, differenceInCalendarDays, format } from 'date-fns';
 import { X } from 'lucide-react';
 import type { ActivityResponse } from '@time-tracker/shared';
 import { useActivitySubmission } from './use-activity-submission';
@@ -79,9 +79,12 @@ export function AddActivityDialog({
     const startValue = `${date}T${startTime}`;
     const start =
       endedAt && startValue === initialStart ? startedAt.toISOString() : localDateToIso(startValue);
-    // An earlier end time belongs to the following calendar day.
+    const isMultiDay = Boolean(endedAt && differenceInCalendarDays(endedAt, startedAt) > 0);
+    // An earlier end time (or a preserved 24h interval) belongs to the following calendar day.
     const endDate =
-      start && endTime < startTime ? format(addDays(new Date(start), 1), 'yyyy-MM-dd') : date;
+      start && (endTime < startTime || (isMultiDay && endTime <= startTime))
+        ? format(addDays(new Date(start), 1), 'yyyy-MM-dd')
+        : date;
     const end =
       endedAt && startValue === initialStart && endTime === format(endedAt, 'HH:mm')
         ? endedAt.toISOString()
@@ -181,7 +184,16 @@ export function AddActivityDialog({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor={`${id}-end`}>Konec</Label>
+            <div className="flex items-baseline justify-between gap-2">
+              <Label htmlFor={`${id}-end`}>Konec</Label>
+              {endedAt && differenceInCalendarDays(endedAt, startedAt) > 0 ? (
+                <span className="text-muted-foreground text-xs">
+                  {endedAt.getTime() - startedAt.getTime() === 86_400_000
+                    ? '+1 den (24 h)'
+                    : '+1 den'}
+                </span>
+              ) : null}
+            </div>
             <Input
               id={`${id}-end`}
               name="endedAt"
