@@ -37,7 +37,9 @@ import { useActivityDetail, useUpdateActivity } from '@/hooks/use-activities';
 import { listCategories } from '@/lib/api/categories';
 import { fetchAllOrganizations } from '@/lib/api/organizations';
 import { listTags } from '@/lib/api/tags';
+import { CategoryColorDot } from '@/components/features/categories/category-color-dot';
 import { DeleteOwnActivityDialog } from './delete-own-activity-button';
+import { ShareActivityDialog } from './share-activity-dialog';
 
 type ActivityDetailDialogProps = {
   activity: ActivityResponse;
@@ -86,6 +88,10 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+function sameIds(a: string[], b: string[]) {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
 function ActivityMultiSelect({
   label,
   icon,
@@ -107,7 +113,14 @@ function ActivityMultiSelect({
 }) {
   const [open, setOpen] = useState(false);
   const selected = new Set(selectedIds);
-  const orderedOptions = [...options].sort(
+  const optionIds = new Set(options.map(({ id }) => id));
+  const mergedOptions = [
+    ...options,
+    ...selectedIds
+      .filter((id) => !optionIds.has(id))
+      .map((id) => ({ id, label: `Neznámá položka (${id})` })),
+  ];
+  const orderedOptions = [...mergedOptions].sort(
     (a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)),
   );
 
@@ -137,7 +150,7 @@ function ActivityMultiSelect({
       </PopoverTrigger>
       <PopoverContent align="start" className="max-h-72 overflow-y-auto">
         <PopoverTitle>{label}</PopoverTitle>
-        {options.length ? (
+        {mergedOptions.length ? (
           <ul className="grid gap-1">
             {orderedOptions.map((option) => (
               <li key={option.id}>
@@ -176,6 +189,7 @@ export function ActivityDetailDialog({
   const [draftOverride, setDraftOverride] = useState<ActivityDraft>();
   const [warningMessage, setWarningMessage] = useState<string>();
   const [errorMessage, setErrorMessage] = useState<string>();
+  const [shareOpen, setShareOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const detailQuery = useActivityDetail(activity.id, userId, organizationId);
   const updateMutation = useUpdateActivity(userId, organizationId);
@@ -192,7 +206,7 @@ export function ActivityDetailDialog({
   const canEdit = isAuthor;
 
   const categoriesQuery = useQuery({
-    queryKey: ['categories'],
+    queryKey: ['categories', userId],
     queryFn: ({ signal }) => listCategories(signal),
     retry: false,
   });
@@ -219,6 +233,7 @@ export function ActivityDetailDialog({
           label: category.organizationName
             ? `${category.name} · ${category.organizationName}`
             : category.name,
+          color: category.color,
         })),
     [activityScopeId, categoriesQuery.data],
   );
@@ -228,8 +243,8 @@ export function ActivityDetailDialog({
       label: tag.name,
     }));
   }, [tagsQuery.data]);
-  const categoryNameById = useMemo(
-    () => new Map(categoryOptions.map(({ id, label }) => [id, label])),
+  const categoryById = useMemo(
+    () => new Map(categoryOptions.map((category) => [category.id, category])),
     [categoryOptions],
   );
   const tagNameById = useMemo(
@@ -330,22 +345,76 @@ export function ActivityDetailDialog({
   async function saveSelection(field: 'categoryIds' | 'tagIds') {
     const ids = draft[field];
     const savedIds = currentActivity[field];
-    if (ids.length === savedIds.length && ids.every((id, index) => id === savedIds[index])) return;
+    if (sameIds(ids, savedIds)) return;
     await save({ [field]: ids });
   }
 
-  function handleOpenChange(open: boolean) {
-    if (!open && updateMutation.isPending) return;
-    if (!open) onClose();
+  async function removeCategory(categoryId: string) {
+    const nextCategoryIds = draft.categoryIds.filter((id) => id !== categoryId);
+    setDraft((value) => ({ ...value, categoryIds: nextCategoryIds }));
+    await save({ categoryIds: nextCategoryIds });
+  }
+
+  async function unshareOrganization(targetOrganizationId: string) {
+    if (!activityDetail) return;
+    const nextSharedIds = activityDetail.sharedOrganizationIds.filter(
+      (id) => id !== targetOrganizationId,
+    );
+    setWarningMessage(undefined);
+    setErrorMessage(undefined);
+    try {
+      const updated = await updateMutation.mutateAsync({
+        activityId: activity.id,
+        input: { sharedOrganizationIds: nextSharedIds },
+      });
+      setDraft(activityDraft(updated));
+      if (
+        organizationId === targetOrganizationId &&
+        activityDetail.organizationId !== targetOrganizationId
+      ) {
+        onClose();
+      }
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'Sdílení aktivity se nepodařilo zrušit.'));
+    }
+  }
+
+  async function handleOpenChange(open: boolean) {
+    if (open || updateMutation.isPending) return;
+    if (canEdit && !detailQuery.isError) {
+      const patch: UpdateActivityRequest = {};
+      if (!sameIds(draft.categoryIds, currentActivity.categoryIds)) {
+        patch.categoryIds = draft.categoryIds;
+      }
+      if (!sameIds(draft.tagIds, currentActivity.tagIds)) {
+        patch.tagIds = draft.tagIds;
+      }
+      if (Object.keys(patch).length > 0) {
+        setWarningMessage(undefined);
+        setErrorMessage(undefined);
+        try {
+          const updated = await updateMutation.mutateAsync({
+            activityId: activity.id,
+            input: patch,
+          });
+          setDraft(activityDraft(updated));
+        } catch (error) {
+          setDraft(activityDraft(currentActivity));
+          setErrorMessage(getErrorMessage(error, 'Špatně vyplněné pole.'));
+          return;
+        }
+      }
+    }
+    onClose();
   }
 
   return (
     <>
-      <Dialog open onOpenChange={handleOpenChange}>
+      <Dialog open onOpenChange={(open) => void handleOpenChange(open)}>
         <DialogContent
           showCloseButton={false}
           initialFocus={nameInput}
-          className="max-h-[calc(100dvh-2rem)] gap-3 overflow-y-auto rounded-xl p-4 sm:max-w-130"
+          className="max-h-[calc(100dvh-2rem)] gap-3 overflow-y-auto overscroll-contain rounded-xl p-4 sm:max-w-130"
         >
           <DialogHeader className="flex-row items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -388,7 +457,10 @@ export function ActivityDetailDialog({
                     }
                   />
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem disabled>
+                    <DropdownMenuItem
+                      disabled={detailQuery.isPending || detailQuery.isError}
+                      onClick={() => setShareOpen(true)}
+                    >
                       <UsersRound aria-hidden="true" />
                       Sdílet
                     </DropdownMenuItem>
@@ -525,7 +597,7 @@ export function ActivityDetailDialog({
                 options={categoryOptions}
                 selectedIds={draft.categoryIds}
                 selectedLabels={draft.categoryIds.map(
-                  (id) => categoryNameById.get(id) ?? `ID ${id}`,
+                  (id) => categoryById.get(id)?.label ?? `ID ${id}`,
                 )}
                 disabled={fieldsDisabled || categoriesQuery.isPending || categoriesQuery.isError}
                 onSelectionChange={(categoryIds) =>
@@ -544,6 +616,36 @@ export function ActivityDetailDialog({
                 onClose={() => void saveSelection('tagIds')}
               />
             </div>
+            {draft.categoryIds.length > 0 ? (
+              <ul aria-label="Přiřazené kategorie" className="flex flex-wrap gap-2">
+                {draft.categoryIds.map((categoryId) => {
+                  const category = categoryById.get(categoryId);
+                  const label = category?.label ?? `Neznámá kategorie (${categoryId})`;
+                  return (
+                    <li
+                      key={categoryId}
+                      className="bg-muted flex max-w-full min-w-0 items-center gap-1.5 rounded-full py-1 pr-1 pl-2.5 text-sm"
+                    >
+                      <CategoryColorDot color={category?.color} />
+                      <span className="truncate">{label}</span>
+                      {canEdit ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          disabled={fieldsDisabled}
+                          aria-label={`Odebrat kategorii ${label}`}
+                          onClick={() => void removeCategory(categoryId)}
+                          className="shrink-0 rounded-full focus-visible:ring-2"
+                        >
+                          <X aria-hidden="true" className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
           </div>
 
           {categoriesQuery.isError || tagsQuery.isError ? (
@@ -555,10 +657,23 @@ export function ActivityDetailDialog({
           ) : null}
 
           <section aria-label="Skupiny, ve kterých je aktivita sdílena" className="grid gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-medium">
-              <UsersRound aria-hidden="true" className="size-4" />
-              Skupiny
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-medium">
+                <UsersRound aria-hidden="true" className="size-4" />
+                Skupiny
+              </h3>
+              {canEdit && activityDetail ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={fieldsDisabled}
+                  onClick={() => setShareOpen(true)}
+                >
+                  Sdílet
+                </Button>
+              ) : null}
+            </div>
             {activityDetail ? (
               relatedOrganizationIds.length === 0 ? (
                 <p className="text-muted-foreground text-sm">Aktivita není sdílena ve skupině.</p>
@@ -572,17 +687,50 @@ export function ActivityDetailDialog({
                 </p>
               ) : (
                 <ul className="flex flex-wrap gap-2">
-                  {relatedOrganizationIds.map((id) => (
-                    <li key={id} className="rounded-full border px-2.5 py-1 text-sm">
-                      {organizationNameById.get(id) ?? `ID skupiny ${id}`}
-                    </li>
-                  ))}
+                  {relatedOrganizationIds.map((id) => {
+                    const orgName = organizationNameById.get(id) ?? `ID skupiny ${id}`;
+                    const isShared =
+                      id !== activityDetail.organizationId &&
+                      activityDetail.sharedOrganizationIds.includes(id);
+                    return (
+                      <li
+                        key={id}
+                        className="flex max-w-full min-w-0 items-center gap-1 rounded-full border py-1 pr-1.5 pl-2.5 text-sm"
+                      >
+                        <span className="truncate">{orgName}</span>
+                        {canEdit && isShared ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            disabled={fieldsDisabled}
+                            aria-label={`Zrušit sdílení se skupinou ${orgName}`}
+                            onClick={() => void unshareOrganization(id)}
+                            className="shrink-0 rounded-full focus-visible:ring-2"
+                          >
+                            <X aria-hidden="true" className="size-3.5" />
+                          </Button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ul>
               )
             ) : null}
           </section>
         </DialogContent>
       </Dialog>
+      {activityDetail ? (
+        <ShareActivityDialog
+          activityId={activity.id}
+          activityName={currentActivity.name}
+          homeOrganizationId={activityDetail.organizationId}
+          sharedOrganizationIds={activityDetail.sharedOrganizationIds}
+          recorderOrganizationId={organizationId}
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+        />
+      ) : null}
       <DeleteOwnActivityDialog
         activityId={activity.id}
         isOwner={canEdit}

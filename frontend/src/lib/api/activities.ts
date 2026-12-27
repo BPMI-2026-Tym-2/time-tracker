@@ -7,10 +7,15 @@ import {
 import { publicEnv } from '@/lib/env';
 import { activityOccurrences } from './activity-occurrences';
 
+export type ActivityApiErrorDetails = {
+  alreadySharedOrganizationIds?: string[];
+};
+
 export class ActivityApiError extends Error {
   constructor(
     message: string,
     public statusCode: number,
+    public details?: ActivityApiErrorDetails,
   ) {
     super(message);
     this.name = 'ActivityApiError';
@@ -26,6 +31,7 @@ function activityUrl(organizationId?: string): string {
 
 async function responseError(response: Response, fallback: string): Promise<ActivityApiError> {
   let message = fallback;
+  let details: ActivityApiErrorDetails | undefined;
   try {
     const payload: unknown = await response.json();
     if (payload && typeof payload === 'object' && 'error' in payload) {
@@ -50,10 +56,24 @@ async function responseError(response: Response, fallback: string): Promise<Acti
     ) {
       message = payload.message;
     }
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      'details' in payload &&
+      payload.details &&
+      typeof payload.details === 'object' &&
+      'alreadySharedOrganizationIds' in payload.details &&
+      Array.isArray(payload.details.alreadySharedOrganizationIds)
+    ) {
+      const alreadySharedOrganizationIds = payload.details.alreadySharedOrganizationIds.filter(
+        (id): id is string => typeof id === 'string' && id.length > 0,
+      );
+      details = { alreadySharedOrganizationIds };
+    }
   } catch {
     // Keep the action-specific fallback when the error body is not JSON.
   }
-  return new ActivityApiError(message, response.status);
+  return new ActivityApiError(message, response.status, details);
 }
 
 export async function listActivities(
