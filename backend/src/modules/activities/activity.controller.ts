@@ -10,19 +10,20 @@ async function listPersonal(request: Request, response: Response): Promise<void>
   }
 
   const query = activitySchema.listQuery.parse(request.query);
-  const result = await activityService.listActivities({ userId: request.user.id }, query);
+  const result = await activityService.listActivities(request.user.id, query);
   sendData(response, activitySchema.listResponse.parse(result));
 }
 
 async function listOrganization(request: Request, response: Response): Promise<void> {
-  if (!request.organization) {
+  if (!request.user || !request.organization) {
     throw new AppError('Nemáte dostatečná oprávnění v této organizaci!', 403);
   }
 
   const query = activitySchema.listQuery.parse(request.query);
   const result = await activityService.listActivities(
-    { organizationId: request.organization.id },
+    request.user.id,
     query,
+    request.organization.id,
   );
   sendData(response, activitySchema.listResponse.parse(result));
 }

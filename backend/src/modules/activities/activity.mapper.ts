@@ -1,11 +1,11 @@
 import type { Activity } from '@prisma/client';
 import type { ActivityDetailResponse, ActivityResponse } from '@time-tracker/shared';
 
-function toActivityResponse(activity: Activity): ActivityResponse {
+function toActivityResponse(activity: Activity, isAuthor: boolean): ActivityResponse {
   return {
     id: activity.id,
     name: activity.name,
-    description: activity.description ?? undefined,
+    ...(isAuthor && activity.description != null && { description: activity.description }),
     recurrence: activity.recurrence ?? undefined,
     startedAt: activity.startedAt,
     endedAt: activity.endedAt,
@@ -23,10 +23,8 @@ function toActivityDetailResponse(
   activity: Activity,
   context: ActivityDetailContext,
 ): ActivityDetailResponse {
-  const base = toActivityResponse(activity);
   return {
-    ...base,
-    description: context.isAuthor ? base.description : undefined,
+    ...toActivityResponse(activity, context.isAuthor),
     organizationId: activity.organizationId,
     sharedOrganizationIds: activity.sharedOrganizationIds,
     isAuthor: context.isAuthor,

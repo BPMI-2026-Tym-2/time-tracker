@@ -13,14 +13,18 @@ import { activityMapper } from './activity.mapper.js';
 import { activityRepository, type ActivityRecorder } from './activity.repository.js';
 
 async function listActivities(
-  recorder: ActivityRecorder,
+  userId: string,
   query: ListActivitiesQuery,
+  organizationId?: string,
 ): Promise<ListActivitiesResponse> {
+  const recorder: ActivityRecorder = organizationId ? { organizationId } : { userId };
   const activities = await activityRepository.findActivities(recorder, query);
   const hasFilters = Boolean(query.from || query.to || query.categoryId || query.tagId);
 
   return {
-    items: activities.map(activityMapper.toActivityResponse),
+    items: activities.map((activity) =>
+      activityMapper.toActivityResponse(activity, activity.userId === userId),
+    ),
     hasActivities:
       activities.length > 0 || (hasFilters && (await activityRepository.hasActivities(recorder))),
   };
@@ -32,7 +36,7 @@ async function createActivity(
   organizationId?: string,
 ): Promise<ActivityResponse> {
   const activity = await activityRepository.createActivity(input, userId, organizationId);
-  return activityMapper.toActivityResponse(activity);
+  return activityMapper.toActivityResponse(activity, true);
 }
 
 async function getOwnedActivity(activityId: string, userId: string, organizationId?: string) {
@@ -226,7 +230,7 @@ async function shareActivity(
     message,
   );
   if (sharedActivity) {
-    return activityMapper.toActivityResponse(sharedActivity);
+    return activityMapper.toActivityResponse(sharedActivity, true);
   }
 
   const currentActivity = await activityRepository.findActivityById(activityId);

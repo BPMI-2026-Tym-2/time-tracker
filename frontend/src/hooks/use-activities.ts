@@ -41,7 +41,7 @@ export function useActivityDetail(
   organizationId?: string,
 ) {
   return useQuery({
-    queryKey: activityDetailKey(activityId, organizationId),
+    queryKey: [...activityDetailKey(activityId, organizationId), userId],
     queryFn: ({ signal }) => getActivityDetail(activityId, signal, organizationId),
     enabled: Boolean(activityId && userId),
     retry: false,
@@ -65,7 +65,10 @@ export function useUpdateActivity(userId: string, organizationId?: string) {
     mutationFn: ({ activityId, input }: { activityId: string; input: UpdateActivityRequest }) =>
       updateActivity(activityId, input, organizationId),
     onSuccess: async (activity) => {
-      queryClient.setQueryData(activityDetailKey(activity.id, organizationId), activity);
+      queryClient.setQueryData(
+        [...activityDetailKey(activity.id, organizationId), userId],
+        activity,
+      );
       await queryClient.invalidateQueries({ queryKey: ['activities'] });
     },
   });
@@ -103,7 +106,6 @@ export function useDeleteActivity(organizationId?: string) {
     onSuccess: async (_result, activityId) => {
       queryClient.removeQueries({
         queryKey: activityDetailKey(activityId, organizationId),
-        exact: true,
       });
       await queryClient.invalidateQueries({ queryKey: ['activities'] });
     },

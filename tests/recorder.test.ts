@@ -161,6 +161,7 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       ['Shared', 'Group'],
     );
     assert.equal(group.hasActivities, true);
+    assert.equal('description' in group.items[0], false);
     assert.deepEqual(await readRecorder(groupPath, ownerCookie), group);
   });
 
@@ -307,6 +308,9 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     assert.equal(savedGroup.description, 'Týmová porada');
     assert.equal(savedGroup.recurrence, 'none');
     assert.deepEqual((await readRecorder(groupPath + filters)).items, [savedGroup]);
+    const [otherView] = (await readRecorder(groupPath + filters, ownerCookie)).items;
+    assert.equal(otherView.id, savedGroup.id);
+    assert.equal('description' in otherView, false);
     assert.deepEqual((await readRecorder(personalPath + filters)).items, [saved]);
   });
 
