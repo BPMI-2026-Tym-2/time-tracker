@@ -16,7 +16,7 @@ import { authClient } from '@/lib/auth-client';
 import { cn } from '@/lib/utils';
 import { AddActivityDialog } from './add-activity-dialog';
 import {
-  MAX_TIMER_DURATION_MS,
+  stopTimer,
   clearStoredTimer,
   evaluateTimer,
   formatTimerDuration,
@@ -32,12 +32,6 @@ const dateTimeFormatter = new Intl.DateTimeFormat('cs-CZ', {
   timeStyle: 'short',
 });
 
-type PendingDraft = {
-  startedAt: Date;
-  endedAt: Date;
-  fromCap: boolean;
-};
-
 export function ActivityTimer() {
   const { data: session } = authClient.useSession();
   const userId = session?.user.id;
@@ -49,33 +43,19 @@ export function ActivityTimer() {
 function UserActivityTimer({ userId }: { userId: string }) {
   const [timer, setTimer] = useState<StoredActivityTimer | null>(null);
   const [nowMs, setNowMs] = useState<number>(0);
-  const [cappedPromptOpen, setCappedPromptOpen] = useState(false);
-  const [draft, setDraft] = useState<PendingDraft>();
+  const [dialog, setDialog] = useState<'draft' | 'prompt' | null>(null);
 
   // Hydrate timer from localStorage only after mount to avoid SSR hydration mismatches.
   useEffect(() => {
     const hydrate = (stored: StoredActivityTimer | null) => {
       const current = Date.now();
       setNowMs(current);
-      if (!stored) {
-        setTimer(null);
-        setCappedPromptOpen(false);
-        return;
+      if (stored && !stored.stoppedAt && evaluateTimer(stored, current).isCapped) {
+        stored = stopTimer(stored, current);
+        writeStoredTimer(userId, stored);
       }
-
-      const evaluated = evaluateTimer(stored, current);
-      if (evaluated.isCapped) {
-        const capped: StoredActivityTimer = stored.cappedAt
-          ? stored
-          : { ...stored, cappedAt: evaluated.endedAt.toISOString() };
-        if (!stored.cappedAt) {
-          writeStoredTimer(userId, capped);
-        }
-        setTimer(capped);
-        setCappedPromptOpen(true);
-      } else {
-        setTimer(stored);
-      }
+      setTimer(stored);
+      setDialog(stored?.stoppedAt ? 'prompt' : null);
     };
 
     const timerId = window.setTimeout(() => {
@@ -95,23 +75,20 @@ function UserActivityTimer({ userId }: { userId: string }) {
     };
   }, [userId]);
 
-  const isRunning = Boolean(timer && !timer.cappedAt);
+  const isRunning = Boolean(timer && !timer.stoppedAt);
 
   useEffect(() => {
-    if (!timer || timer.cappedAt) return;
+    if (!timer || timer.stoppedAt) return;
 
     const tick = () => {
       const current = Date.now();
       setNowMs(current);
       const evaluated = evaluateTimer(timer, current);
       if (evaluated.isCapped) {
-        const capped: StoredActivityTimer = {
-          ...timer,
-          cappedAt: evaluated.endedAt.toISOString(),
-        };
-        writeStoredTimer(userId, capped);
-        setTimer(capped);
-        setCappedPromptOpen(true);
+        const stopped = stopTimer(timer, current);
+        writeStoredTimer(userId, stopped);
+        setTimer(stopped);
+        setDialog('prompt');
       }
     };
 
@@ -135,12 +112,14 @@ function UserActivityTimer({ userId }: { userId: string }) {
   function resetTimer() {
     clearStoredTimer(userId);
     setTimer(null);
-    setCappedPromptOpen(false);
-    setDraft(undefined);
+    setDialog(null);
   }
 
   function handleToggle() {
-    if (draft) return;
+    if (timer?.stoppedAt) {
+      setDialog('prompt');
+      return;
+    }
 
     const current = Date.now();
     if (!timer) {
@@ -151,50 +130,20 @@ function UserActivityTimer({ userId }: { userId: string }) {
       writeStoredTimer(userId, started);
       setNowMs(current);
       setTimer(started);
-      setCappedPromptOpen(false);
       return;
     }
 
-    const state = evaluateTimer(timer, current);
-    if (state.isCapped) {
-      const capped: StoredActivityTimer = timer.cappedAt
-        ? timer
-        : { ...timer, cappedAt: state.endedAt.toISOString() };
-      writeStoredTimer(userId, capped);
-      setTimer(capped);
-      setCappedPromptOpen(true);
-      return;
-    }
-
-    const safeEndedAt = new Date(
-      Math.min(
-        state.startedAt.getTime() + MAX_TIMER_DURATION_MS,
-        Math.max(current, state.startedAt.getTime() + 1000),
-      ),
-    );
-    clearStoredTimer(userId);
-    setTimer(null);
-    setDraft({ startedAt: state.startedAt, endedAt: safeEndedAt, fromCap: false });
+    const stopped = stopTimer(timer, current);
+    writeStoredTimer(userId, stopped);
+    setTimer(stopped);
+    setDialog(evaluateTimer(stopped, current).isCapped ? 'prompt' : 'draft');
   }
 
-  function handleSaveCapped() {
-    if (!evaluated) return;
-    setCappedPromptOpen(false);
-    setDraft({
-      startedAt: evaluated.startedAt,
-      endedAt: evaluated.endedAt,
-      fromCap: true,
-    });
-  }
-
-  function handleDialogClose() {
-    if (draft?.fromCap) {
-      setDraft(undefined);
-      setCappedPromptOpen(true);
-      return;
-    }
-    resetTimer();
-  }
+  const toggleLabel = timer?.stoppedAt
+    ? 'Otevřít zastavené měření'
+    : isRunning
+      ? 'Zastavit měření času'
+      : 'Spustit měření času';
 
   return (
     <>
@@ -223,21 +172,9 @@ function UserActivityTimer({ userId }: { userId: string }) {
           type="button"
           variant="outline"
           size="icon"
-          disabled={Boolean(draft)}
-          aria-label={
-            isCapped
-              ? 'Časomíra dosáhla 24 hodin, otevřít volbu uložení'
-              : isRunning
-                ? 'Zastavit měření času'
-                : 'Spustit měření času'
-          }
-          title={
-            isCapped
-              ? 'Časomíra dosáhla 24 hodin'
-              : isRunning
-                ? 'Zastavit měření času'
-                : 'Spustit měření času'
-          }
+          disabled={dialog !== null}
+          aria-label={toggleLabel}
+          title={toggleLabel}
           onClick={handleToggle}
           className={cn(
             'size-9 rounded-xl border-[#82796a] bg-[#ecdec8] text-[#211e18] hover:bg-[#e1d0b2]',
@@ -253,11 +190,11 @@ function UserActivityTimer({ userId }: { userId: string }) {
         </Button>
       </div>
 
-      {cappedPromptOpen && evaluated ? (
+      {dialog === 'prompt' && evaluated ? (
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open) setCappedPromptOpen(false);
+            if (!open) setDialog(null);
           }}
         >
           <DialogContent
@@ -267,11 +204,10 @@ function UserActivityTimer({ userId }: { userId: string }) {
             <DialogHeader className="gap-2">
               <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
                 <Clock3 aria-hidden="true" className="size-5 shrink-0 text-amber-700" />
-                Časomíra dosáhla limitu 24 hodin
+                {isCapped ? 'Časomíra dosáhla limitu 24 hodin' : 'Zastavené měření'}
               </DialogTitle>
               <DialogDescription>
-                Běžící časomíra dosáhla maximální délky 24 hodin (od{' '}
-                {dateTimeFormatter.format(evaluated.startedAt)} do{' '}
+                Měření trvalo {formattedTime} (od {dateTimeFormatter.format(evaluated.startedAt)} do{' '}
                 {dateTimeFormatter.format(evaluated.endedAt)}). Chcete tuto aktivitu uložit do
                 osobního záznamníku, nebo ji zahodit?
               </DialogDescription>
@@ -280,7 +216,7 @@ function UserActivityTimer({ userId }: { userId: string }) {
               <Button type="button" variant="outline" onClick={resetTimer}>
                 Zahodit
               </Button>
-              <Button type="button" onClick={handleSaveCapped}>
+              <Button type="button" onClick={() => setDialog('draft')}>
                 Uložit aktivitu
               </Button>
             </div>
@@ -288,12 +224,12 @@ function UserActivityTimer({ userId }: { userId: string }) {
         </Dialog>
       ) : null}
 
-      {draft ? (
+      {dialog === 'draft' && evaluated ? (
         <AddActivityDialog
-          startedAt={draft.startedAt}
-          endedAt={draft.endedAt}
+          startedAt={evaluated.startedAt}
+          endedAt={evaluated.endedAt}
           userId={userId}
-          onClose={handleDialogClose}
+          onClose={() => setDialog('prompt')}
           onSaved={() => {
             resetTimer();
             toast.add({

@@ -6,6 +6,7 @@ import {
   formatTimerDuration,
   parseStoredTimer,
   timerStorageKey,
+  stopTimer,
 } from '../frontend/src/components/features/activities/activity-timer-storage.ts';
 
 describe('Časomíra aktivity – úložiště a limit 24 h', () => {
@@ -43,6 +44,28 @@ describe('Časomíra aktivity – úložiště a limit 24 h', () => {
       exceeded.endedAt.toISOString(),
       new Date(startMs + MAX_TIMER_DURATION_MS).toISOString(),
     );
+  });
+
+  test('po obnovení zachová konec zastaveného měření i po více než 24 hodinách', () => {
+    const startedAt = '2026-12-26T08:00:00.000Z';
+    const start = Date.parse(startedAt);
+    const stopped = stopTimer({ version: 1, startedAt }, start + 95_000);
+    const restored = parseStoredTimer(JSON.stringify(stopped));
+    assert.ok(restored);
+    const result = evaluateTimer(restored, start + 2 * MAX_TIMER_DURATION_MS);
+    assert.equal(result.isCapped, false);
+    assert.equal(result.elapsedMs, 95_000);
+    assert.equal(result.startedAt.toISOString(), startedAt);
+    assert.equal(result.endedAt.toISOString(), '2026-12-26T08:01:35.000Z');
+  });
+
+  test('zachová limit 24 hodin i pro dříve uloženou časomíru', () => {
+    const startedAt = '2026-12-26T08:00:00.000Z';
+    const cappedAt = '2026-12-27T08:00:00.000Z';
+    const restored = parseStoredTimer(JSON.stringify({ version: 1, startedAt, cappedAt }));
+    assert.ok(restored);
+    assert.deepEqual(restored, stopTimer({ version: 1, startedAt }, Date.parse(cappedAt) + 1000));
+    assert.equal(evaluateTimer(restored, Date.parse(startedAt)).isCapped, true);
   });
 
   test('validuje uložený JSON a odmítne poškozená nebo nekompatibilní data', () => {

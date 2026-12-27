@@ -3,7 +3,7 @@ export const MAX_TIMER_DURATION_MS = 24 * 60 * 60 * 1000;
 export type StoredActivityTimer = {
   version: 1;
   startedAt: string;
-  cappedAt?: string;
+  stoppedAt?: string;
 };
 
 export type EvaluatedTimer = {
@@ -35,14 +35,12 @@ export function parseStoredTimer(raw: string | null): StoredActivityTimer | null
     const startedAt = parseIsoDate(record.startedAt);
     if (!startedAt) return null;
 
-    if (record.cappedAt !== undefined) {
-      const cappedAt = parseIsoDate(record.cappedAt);
-      if (!cappedAt || cappedAt.getTime() < startedAt.getTime()) return null;
-      return {
-        version: 1,
-        startedAt: startedAt.toISOString(),
-        cappedAt: cappedAt.toISOString(),
-      };
+    // Older timers stored an end time only when they reached the 24-hour limit.
+    if (record.stoppedAt !== undefined || record.cappedAt !== undefined) {
+      const end = parseIsoDate(record.stoppedAt ?? record.cappedAt);
+      if (!end || end <= startedAt || end.getTime() - startedAt.getTime() > MAX_TIMER_DURATION_MS)
+        return null;
+      return { version: 1, startedAt: startedAt.toISOString(), stoppedAt: end.toISOString() };
     }
 
     return {
@@ -56,24 +54,20 @@ export function parseStoredTimer(raw: string | null): StoredActivityTimer | null
 
 export function evaluateTimer(timer: StoredActivityTimer, nowMs: number): EvaluatedTimer {
   const startedAtMs = Date.parse(timer.startedAt);
-  const maxEndedAtMs = startedAtMs + MAX_TIMER_DURATION_MS;
-  const rawElapsedMs = Math.max(0, nowMs - startedAtMs);
-
-  if (timer.cappedAt !== undefined || rawElapsedMs >= MAX_TIMER_DURATION_MS) {
-    return {
-      isCapped: true,
-      elapsedMs: MAX_TIMER_DURATION_MS,
-      startedAt: new Date(startedAtMs),
-      endedAt: new Date(maxEndedAtMs),
-    };
-  }
-
+  const endMs = timer.stoppedAt ? Date.parse(timer.stoppedAt) : nowMs;
+  const elapsedMs = Math.min(MAX_TIMER_DURATION_MS, Math.max(0, endMs - startedAtMs));
   return {
-    isCapped: false,
-    elapsedMs: rawElapsedMs,
+    isCapped: elapsedMs === MAX_TIMER_DURATION_MS,
+    elapsedMs,
     startedAt: new Date(startedAtMs),
-    endedAt: new Date(Math.max(nowMs, startedAtMs)),
+    endedAt: new Date(startedAtMs + elapsedMs),
   };
+}
+
+export function stopTimer(timer: StoredActivityTimer, nowMs: number): StoredActivityTimer {
+  if (timer.stoppedAt) return timer;
+  const { endedAt } = evaluateTimer(timer, Math.max(nowMs, Date.parse(timer.startedAt) + 1000));
+  return { ...timer, stoppedAt: endedAt.toISOString() };
 }
 
 export function formatTimerDuration(elapsedMs: number): string {
