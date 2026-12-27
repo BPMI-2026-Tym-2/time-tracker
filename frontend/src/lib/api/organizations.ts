@@ -81,6 +81,20 @@ export async function fetchAllOrganizations() {
   return [firstPage, ...remainingPages].flatMap(({ items }) => items);
 }
 
+export async function listOwnedOrganizations(): Promise<{ id: string; name: string }[]> {
+  const groups: { id: string; name: string }[] = [];
+  for (let page = 1; ; page += 1) {
+    const result = await fetchOrganizations({
+      page,
+      pageSize: 100,
+      role: 'owner',
+      sort: 'name_asc',
+    });
+    groups.push(...result.items.map(({ id, name }) => ({ id, name })));
+    if (page >= result.pageInfo.totalPages) return groups;
+  }
+}
+
 export async function fetchOrganizationSettings(
   organizationId: string,
 ): Promise<OrganizationSettingsResponse> {

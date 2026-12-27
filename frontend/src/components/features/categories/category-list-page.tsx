@@ -20,12 +20,13 @@ import {
 } from '@/components/ui/alert-dialog';
 import { authClient } from '@/lib/auth-client';
 import type { EditableCategoryResponse } from '@/lib/api/categories';
-import { listCategories, listOwnedCategoryGroups } from '@/lib/api/categories';
+import { listCategories } from '@/lib/api/categories';
+import { getOrganization } from '@/lib/api/organizations';
 import { useDeleteCategory } from '@/hooks/use-delete-category';
 import { CategoryCard } from './category-card';
 import { EditCategoryDialog } from './edit-category-dialog';
 
-export function CategoryListPage() {
+export function CategoryListPage({ organizationId }: { organizationId?: string } = {}) {
   const session = authClient.useSession();
   const queryClient = useQueryClient();
   const userId = session.data?.user.id;
@@ -36,14 +37,21 @@ export function CategoryListPage() {
     queryFn: ({ signal }) => listCategories(signal),
     enabled: Boolean(userId),
   });
-  const hasGroupCategories =
-    categories.data?.items.some(({ organizationId }) => organizationId !== null) ?? false;
-  const ownedGroups = useQuery({
-    queryKey: ['owned-category-groups', userId],
-    queryFn: listOwnedCategoryGroups,
-    enabled: Boolean(userId) && hasGroupCategories,
+  const organization = useQuery({
+    queryKey: ['organizations', organizationId],
+    queryFn: () => getOrganization(organizationId!),
+    enabled: Boolean(userId && organizationId),
+    retry: false,
   });
   const deleteCategory = useDeleteCategory();
+  const isGroupOwner = Boolean(organizationId && organization.data?.currentUserRole === 'owner');
+  const canManage = !organizationId || isGroupOwner;
+  const createHref = organizationId
+    ? `/categories/new?groupId=${encodeURIComponent(organizationId)}`
+    : '/categories/new';
+  const visibleCategories = (categories.data?.items ?? []).filter((category) =>
+    organizationId ? category.organizationId === organizationId : category.organizationId === null,
+  );
 
   function closeDeleteDialog(open: boolean) {
     if (deleteCategory.isPending) return;
@@ -87,17 +95,33 @@ export function CategoryListPage() {
 
   return (
     <main className="w-full space-y-6 p-6 md:p-8">
-      <h1 className="font-heading text-foreground text-3xl font-bold tracking-tight">Kategorie</h1>
-      <Button render={<Link href="/categories/new" />} nativeButton={false} className="h-11 gap-2">
-        <Plus aria-hidden="true" /> Vytvořit kategorii
-      </Button>
+      <div className="space-y-1">
+        <h1 className="font-heading text-foreground text-3xl font-bold tracking-tight">
+          Kategorie
+        </h1>
+        {organizationId && organization.data ? (
+          <p className="text-muted-foreground text-sm">Skupina: {organization.data.name}</p>
+        ) : null}
+      </div>
+      {canManage ? (
+        <Button render={<Link href={createHref} />} nativeButton={false} className="h-11 gap-2">
+          <Plus aria-hidden="true" /> Vytvořit kategorii
+        </Button>
+      ) : null}
       {!userId && !session.isPending ? (
         <p>
           <Link className="underline" href="/login">
             Přihlaste se pro zobrazení kategorií.
           </Link>
         </p>
-      ) : categories.isPending ? (
+      ) : organizationId && organization.isError ? (
+        <p role="alert" className="text-destructive text-sm">
+          {organization.error.message || 'Skupinu se nepodařilo načíst.'}{' '}
+          <Button variant="link" onClick={() => void organization.refetch()}>
+            Zkusit znovu
+          </Button>
+        </p>
+      ) : categories.isPending || (Boolean(organizationId) && organization.isPending) ? (
         <div role="status" className="flex justify-center p-6">
           <Spinner />
           <span className="sr-only">Načítám kategorie…</span>
@@ -109,54 +133,38 @@ export function CategoryListPage() {
             Zkusit znovu
           </Button>
         </p>
-      ) : categories.data.items.length === 0 ? (
+      ) : visibleCategories.length === 0 ? (
         <p className="text-muted-foreground text-sm">Zatím tu nejsou žádné kategorie.</p>
       ) : (
-        <>
-          {hasGroupCategories && ownedGroups.isError && (
-            <p role="alert" className="text-destructive text-sm">
-              Nepodařilo se ověřit oprávnění ke správě skupinových kategorií.{' '}
-              <Button variant="link" onClick={() => void ownedGroups.refetch()}>
-                Zkusit znovu
-              </Button>
-            </p>
-          )}
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {categories.data.items.map((category) => {
-              const canDelete =
-                category.organizationId === null ||
-                (ownedGroups.isSuccess &&
-                  !ownedGroups.isFetching &&
-                  ownedGroups.data.some(({ id }) => id === category.organizationId));
-
-              return (
-                <li key={category.id} className="space-y-2">
-                  <CategoryCard
-                    {...category}
-                    scope={category.organizationName ?? 'Osobní'}
-                    onDelete={
-                      canDelete
-                        ? () => {
-                            deleteCategory.reset();
-                            setSelectedCategory(category);
-                          }
-                        : undefined
-                    }
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    onClick={() => setEditingCategory(category)}
-                  >
-                    <Pencil aria-hidden="true" /> Upravit
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-        </>
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {visibleCategories.map((category) => (
+            <li key={category.id} className="space-y-2">
+              <CategoryCard
+                {...category}
+                scope={category.organizationName ?? 'Osobní'}
+                onDelete={
+                  canManage
+                    ? () => {
+                        deleteCategory.reset();
+                        setSelectedCategory(category);
+                      }
+                    : undefined
+                }
+              />
+              {canManage ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => setEditingCategory(category)}
+                >
+                  <Pencil aria-hidden="true" /> Upravit
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       )}
       <AlertDialog open={selectedCategory !== null} onOpenChange={closeDeleteDialog}>
         <AlertDialogContent size="sm" className="data-[size=sm]:max-w-2xl">

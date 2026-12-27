@@ -7,7 +7,7 @@ import {
   type UpdateCategoryRequest,
 } from '@time-tracker/shared';
 import { publicEnv } from '@/lib/env';
-import { fetchOrganizations } from './organizations';
+import { listOwnedOrganizations } from './organizations';
 
 const categoryUrl = `${publicEnv.apiUrl.replace(/\/+$/, '')}/api/categories`;
 export const categoryUpdateError = 'Chyba při ukládání změn kategorie.';
@@ -83,16 +83,4 @@ export async function deleteCategory(categoryId: string): Promise<void> {
   throw new Error(categoryDeleteError);
 }
 
-export async function listOwnedCategoryGroups() {
-  const groups: { id: string; name: string }[] = [];
-  for (let page = 1; ; page += 1) {
-    const result = await fetchOrganizations({
-      page,
-      pageSize: 100,
-      role: 'owner',
-      sort: 'name_asc',
-    });
-    groups.push(...result.items.map(({ id, name }) => ({ id, name })));
-    if (page >= result.pageInfo.totalPages) return groups;
-  }
-}
+export const listOwnedCategoryGroups = listOwnedOrganizations;

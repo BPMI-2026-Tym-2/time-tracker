@@ -7,12 +7,8 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { type CreateTagRequest } from '@time-tracker/shared';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import {
-  createTag,
-  listGroupTags,
-  listPersonalTags,
-  type PersonalTagResponse,
-} from '@/lib/api/tags';
+import { getOrganization } from '@/lib/api/organizations';
+import { createTag, listPersonalTags, listTags, type PersonalTagResponse } from '@/lib/api/tags';
 import { authClient } from '@/lib/auth-client';
 import { CreateTagDialog } from './create-tag-dialog';
 import { DeleteTagDialog } from './delete-tag-dialog';
@@ -20,10 +16,11 @@ import { EditTagDialog, type EditableTag } from './edit-tag-dialog';
 import { tagColors } from './tag-colors';
 
 export type TagListPageProps = {
+  organizationId?: string;
   onDeleteTag?: (tag: EditableTag) => void;
 };
 
-export function TagListPage({ onDeleteTag }: TagListPageProps = {}) {
+export function TagListPage({ organizationId, onDeleteTag }: TagListPageProps = {}) {
   const router = useRouter();
   const session = authClient.useSession();
 
@@ -38,14 +35,23 @@ export function TagListPage({ onDeleteTag }: TagListPageProps = {}) {
         <Spinner />
       </div>
     );
-  return <TagList key={userId} userId={userId} onDeleteTag={onDeleteTag} />;
+  return (
+    <TagList
+      key={`${userId}:${organizationId ?? 'personal'}`}
+      userId={userId}
+      organizationId={organizationId}
+      onDeleteTag={onDeleteTag}
+    />
+  );
 }
 
 function TagList({
   userId,
+  organizationId,
   onDeleteTag,
 }: {
   userId: string;
+  organizationId?: string;
   onDeleteTag?: (tag: EditableTag) => void;
 }) {
   const queryClient = useQueryClient();
@@ -53,59 +59,106 @@ function TagList({
   const [deletingTag, setDeletingTag] = useState<EditableTag | null>(null);
 
   const personalQueryKey = ['tags', userId, '', 'personal'] as const;
-  const groupQueryKey = ['group-tags', userId] as const;
+  const groupTagsQueryKey = ['tags', userId, organizationId ?? '', 'group'] as const;
 
-  const tags = useQuery({
+  const personalTags = useQuery({
     queryKey: personalQueryKey,
     queryFn: ({ signal }) => listPersonalTags(signal),
+    enabled: !organizationId,
   });
   const groupTags = useQuery({
-    queryKey: groupQueryKey,
-    queryFn: ({ signal }) => listGroupTags(signal),
+    queryKey: groupTagsQueryKey,
+    queryFn: ({ signal }) => listTags(organizationId!, signal),
+    enabled: Boolean(organizationId),
+  });
+  const organization = useQuery({
+    queryKey: ['organizations', organizationId],
+    queryFn: () => getOrganization(organizationId!),
+    enabled: Boolean(organizationId),
+    retry: false,
   });
 
-  const items: EditableTag[] = [
-    ...(tags.data?.items.map((tag) => ({ ...tag, organizationId: null, organizationName: null })) ??
-      []),
-    ...(groupTags.data?.items ?? []),
-  ].sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+  const isGroupOwner = Boolean(organizationId && organization.data?.currentUserRole === 'owner');
+  const canManage = !organizationId || isGroupOwner;
+
+  const items: EditableTag[] = organizationId
+    ? (groupTags.data?.items ?? [])
+        .map((tag) => ({
+          ...tag,
+          organizationId,
+          organizationName: organization.data?.name ?? '',
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'cs'))
+    : (personalTags.data?.items ?? [])
+        .map((tag) => ({ ...tag, organizationId: null, organizationName: null }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'cs'));
 
   const createMutation = useMutation({
-    mutationFn: (input: CreateTagRequest) => createTag('', input),
+    mutationFn: ({
+      input,
+      targetOrganizationId,
+    }: {
+      input: CreateTagRequest;
+      targetOrganizationId: string;
+    }) => createTag(targetOrganizationId, input),
   });
 
-  async function save(input: CreateTagRequest) {
-    const result = await createMutation.mutateAsync(input);
+  async function save(input: CreateTagRequest, targetOrganizationId: string) {
+    const result = await createMutation.mutateAsync({ input, targetOrganizationId });
     if (!result.tag) throw new Error('Štítek s tímto názvem již existuje');
+
+    if (targetOrganizationId) {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['tags'] }),
+        queryClient.invalidateQueries({ queryKey: ['group-tags', userId] }),
+        queryClient.invalidateQueries({ queryKey: ['organizations', targetOrganizationId] }),
+      ]);
+      return;
+    }
+
     const tag: PersonalTagResponse = { ...result.tag, noteCount: 0 };
     await queryClient.cancelQueries({ queryKey: personalQueryKey });
-    queryClient.setQueryData<{ items: PersonalTagResponse[] }>(personalQueryKey, (current) => {
-      return {
-        items: [...(current?.items ?? []).filter(({ id }) => id !== tag.id), tag].sort((a, b) =>
-          a.name.localeCompare(b.name, 'cs'),
-        ),
-      };
-    });
-    void queryClient.invalidateQueries({ queryKey: ['tags', userId] });
+    queryClient.setQueryData<{ items: PersonalTagResponse[] }>(personalQueryKey, (current) => ({
+      items: [...(current?.items ?? []).filter(({ id }) => id !== tag.id), tag].sort((a, b) =>
+        a.name.localeCompare(b.name, 'cs'),
+      ),
+    }));
+    void queryClient.invalidateQueries({ queryKey: ['tags'] });
   }
+
+  const isPending = organizationId
+    ? groupTags.isPending || organization.isPending
+    : personalTags.isPending;
+  const isError = organizationId ? groupTags.isError : personalTags.isError;
 
   return (
     <main className="w-full min-w-0 space-y-6 p-6 md:p-8">
-      <h1 className="font-heading text-foreground text-3xl font-bold tracking-tight">Štítky</h1>
-      <CreateTagDialog onCreate={save} />
-      {tags.isPending || groupTags.isPending ? (
+      <div className="space-y-1">
+        <h1 className="font-heading text-foreground text-3xl font-bold tracking-tight">Štítky</h1>
+        {organizationId && organization.data ? (
+          <p className="text-muted-foreground text-sm">Skupina: {organization.data.name}</p>
+        ) : null}
+      </div>
+      {canManage ? <CreateTagDialog organizationId={organizationId} onCreate={save} /> : null}
+      {organizationId && organization.isError ? (
+        <p role="alert" className="text-destructive text-sm">
+          {organization.error.message || 'Skupinu se nepodařilo načíst.'}{' '}
+          <Button variant="link" onClick={() => void organization.refetch()}>
+            Zkusit znovu
+          </Button>
+        </p>
+      ) : isPending ? (
         <div role="status" className="flex justify-center p-6">
           <Spinner />
           <span className="sr-only">Načítám štítky…</span>
         </div>
-      ) : tags.isError || groupTags.isError ? (
+      ) : isError ? (
         <p role="alert" className="text-destructive text-sm">
           Štítky se nepodařilo načíst.{' '}
           <Button
             variant="link"
             onClick={() => {
-              void tags.refetch();
-              void groupTags.refetch();
+              void (organizationId ? groupTags.refetch() : personalTags.refetch());
             }}
           >
             Zkusit znovu
@@ -126,14 +179,11 @@ function TagList({
                 />
                 <div className="min-w-0 flex-1 wrap-break-word">
                   <p className="font-semibold">{tag.name}</p>
-                  {tag.organizationName && (
-                    <p className="text-muted-foreground text-sm">{tag.organizationName}</p>
-                  )}
                   {tag.description && (
                     <p className="text-muted-foreground text-sm">{tag.description}</p>
                   )}
                 </div>
-                {tag.organizationId === null && (
+                {canManage ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -144,19 +194,21 @@ function TagList({
                   >
                     <Trash2 aria-hidden="true" />
                   </Button>
-                )}
+                ) : null}
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full"
-                aria-label={`Upravit štítek ${tag.name}`}
-                aria-haspopup="dialog"
-                onClick={() => setEditingTag(tag)}
-              >
-                <Pencil aria-hidden="true" /> Upravit
-              </Button>
+              {canManage ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  aria-label={`Upravit štítek ${tag.name}`}
+                  aria-haspopup="dialog"
+                  onClick={() => setEditingTag(tag)}
+                >
+                  <Pencil aria-hidden="true" /> Upravit
+                </Button>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -171,13 +223,15 @@ function TagList({
         />
       ) : null}
 
-      {deletingTag && deletingTag.organizationId === null ? (
+      {deletingTag && canManage ? (
         <DeleteTagDialog
-          key={deletingTag.id}
+          key={JSON.stringify([deletingTag.organizationId, deletingTag.id])}
           tagId={deletingTag.id}
           tagName={deletingTag.name}
-          noteCount={deletingTag.noteCount ?? 0}
-          isPersonalTag
+          noteCount={deletingTag.organizationId === null ? (deletingTag.noteCount ?? 0) : undefined}
+          isPersonalTag={deletingTag.organizationId === null}
+          organizationId={deletingTag.organizationId}
+          canDelete={canManage}
           open
           onOpenChange={(open) => {
             if (!open) setDeletingTag(null);

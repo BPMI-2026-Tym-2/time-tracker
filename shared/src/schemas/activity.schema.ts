@@ -89,11 +89,33 @@ const activityResponse = z.object({
   tagIds: z.array(id),
 });
 
+const detailAuthor = z.object({
+  id,
+  name: z.string(),
+  surname: z.string(),
+});
+
+const detailCategory = z.object({
+  id,
+  name: z.string(),
+  color: z.string().optional(),
+});
+
+const detailTag = z.object({
+  id,
+  name: z.string(),
+  color: z.string().optional(),
+});
+
 const detailParams = z.object({ activityId: id });
 
 const detailResponse = activityResponse.extend({
   organizationId: id.nullable(),
   sharedOrganizationIds: z.array(id),
+  isAuthor: z.boolean(),
+  author: detailAuthor,
+  categories: z.array(detailCategory),
+  tags: z.array(detailTag),
 });
 
 const listResponse = z.object({

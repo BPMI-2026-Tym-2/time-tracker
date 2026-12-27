@@ -18,6 +18,7 @@ describe('Odstranění štítku (MongoDB)', () => {
   let base: string;
   let tereza: string;
   let adam: string;
+  let member: string;
 
   function request(method: string, path: string, cookie?: string, body?: object) {
     return fetch(base + path, {
@@ -68,11 +69,27 @@ describe('Odstranění štítku (MongoDB)', () => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     tereza = await signup();
     adam = await signup();
+    member = await signup();
     await prisma.organization.create({
       data: { id: groupId, name: 'Turistika', slug: groupId, createdAt: new Date() },
     });
-    await prisma.member.create({
-      data: { id: randomUUID(), userId: users[0], organizationId: groupId, createdAt: new Date() },
+    await prisma.member.createMany({
+      data: [
+        {
+          id: randomUUID(),
+          userId: users[0],
+          organizationId: groupId,
+          role: 'owner',
+          createdAt: new Date(),
+        },
+        {
+          id: randomUUID(),
+          userId: users[2],
+          organizationId: groupId,
+          role: 'member',
+          createdAt: new Date(),
+        },
+      ],
     });
   });
 
@@ -152,6 +169,61 @@ describe('Odstranění štítku (MongoDB)', () => {
 
     assert.equal((await request('DELETE', `${personalPath}/${tag.id}`, tereza)).status, 204);
     const repeated = await request('DELETE', `${personalPath}/${tag.id}`, tereza);
+    assert.equal(repeated.status, 404);
+    assert.equal((await repeated.json()).error, deletedMessage);
+  });
+
+  test('skupinový štítek smaže jen vlastník skupiny a odpojí ho z aktivit i kategorií', async () => {
+    const groupTagsPath = `/api/organizations/${groupId}/tags`;
+    const groupTag = await create(groupTagsPath, tereza, 'Týmový');
+    const otherGroupTag = await create(groupTagsPath, tereza, 'Zůstane');
+    const personalTag = await create(personalPath, tereza, 'Osobní pro test');
+
+    const groupActivity = await prisma.activity.create({
+      data: {
+        name: 'Týmová akce',
+        startedAt: new Date('2026-12-01T10:00:00Z'),
+        endedAt: new Date('2026-12-01T11:00:00Z'),
+        userId: users[0],
+        organizationId: groupId,
+        tagIds: [groupTag.id, otherGroupTag.id],
+      },
+    });
+    const groupCategory = await prisma.category.create({
+      data: {
+        name: 'Týmová kategorie',
+        organizationId: groupId,
+        color: 'green',
+        icon: 'folder',
+        useTags: true,
+        tagIds: [groupTag.id, otherGroupTag.id],
+      },
+    });
+
+    assert.equal((await request('DELETE', `${groupTagsPath}/${groupTag.id}`)).status, 401);
+    assert.equal((await request('DELETE', `${groupTagsPath}/${groupTag.id}`, member)).status, 403);
+    assert.equal((await request('DELETE', `${groupTagsPath}/${groupTag.id}`, adam)).status, 403);
+    assert.equal(
+      (await request('DELETE', `${groupTagsPath}/${personalTag.id}`, tereza)).status,
+      404,
+    );
+    assert.equal((await request('DELETE', `${groupTagsPath}/${randomUUID()}`, tereza)).status, 404);
+    assert.equal(await prisma.tag.count({ where: { id: groupTag.id } }), 1);
+
+    const removed = await request('DELETE', `${groupTagsPath}/${groupTag.id}`, tereza);
+    assert.equal(removed.status, 204);
+    assert.equal(await prisma.tag.count({ where: { id: groupTag.id } }), 0);
+
+    const updatedActivity = await prisma.activity.findUniqueOrThrow({
+      where: { id: groupActivity.id },
+    });
+    assert.deepEqual(updatedActivity.tagIds, [otherGroupTag.id]);
+    const updatedCategory = await prisma.category.findUniqueOrThrow({
+      where: { id: groupCategory.id },
+    });
+    assert.deepEqual(updatedCategory.tagIds, [otherGroupTag.id]);
+
+    const repeated = await request('DELETE', `${groupTagsPath}/${groupTag.id}`, tereza);
     assert.equal(repeated.status, 404);
     assert.equal((await repeated.json()).error, deletedMessage);
   });

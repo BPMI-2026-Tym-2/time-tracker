@@ -27,9 +27,10 @@ COPY frontend/package.json frontend/package.json
 COPY shared/package.json shared/package.json
 RUN npm ci --omit=dev --ignore-scripts
 
-COPY --from=build /app/backend/dist backend/dist
-COPY --from=build /app/shared/dist shared/dist
-COPY --from=build /app/node_modules/.prisma node_modules/.prisma
+COPY --from=build --chown=node:node /app/backend/dist backend/dist
+COPY --from=build --chown=node:node /app/shared/dist shared/dist
+COPY --from=build --chown=node:node /app/node_modules/.prisma node_modules/.prisma
 
+USER node
 EXPOSE 3001
 CMD ["node", "backend/dist/server.js"]

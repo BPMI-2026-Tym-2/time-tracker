@@ -46,6 +46,13 @@ pnpm-debug.log*
 .vercel/
 .azure/
 *.pem
+.agents
+.serena
+openspec
+AGENTS.md
+skills-lock.json
+TODO.md
+graphify-out/
 
 # Local Docker data
 /docker-data/

@@ -19,6 +19,7 @@ describe('Úprava štítku (MongoDB)', () => {
   const groupPath = `/api/organizations/${groupId}/tags`;
   const users: string[] = [];
   let base: string;
+  let owner: string;
   let member: string;
   let outsider: string;
 
@@ -57,8 +58,9 @@ describe('Úprava štítku (MongoDB)', () => {
     await once(server, 'listening');
     await ensureTagNameIndexes();
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    member = await signup();
+    owner = await signup();
     outsider = await signup();
+    member = await signup();
     await prisma.organization.createMany({
       data: [groupId, otherGroupId].map((id) => ({
         id,
@@ -68,12 +70,22 @@ describe('Úprava štítku (MongoDB)', () => {
       })),
     });
     await prisma.member.createMany({
-      data: [groupId, otherGroupId].map((organizationId) => ({
-        id: randomUUID(),
-        userId: users[0],
-        organizationId,
-        createdAt: new Date(),
-      })),
+      data: [
+        ...[groupId, otherGroupId].map((organizationId) => ({
+          id: randomUUID(),
+          userId: users[0],
+          organizationId,
+          role: 'owner',
+          createdAt: new Date(),
+        })),
+        {
+          id: randomUUID(),
+          userId: users[2],
+          organizationId: groupId,
+          role: 'member',
+          createdAt: new Date(),
+        },
+      ],
     });
   });
 
@@ -96,7 +108,7 @@ describe('Úprava štítku (MongoDB)', () => {
   });
 
   test('uloží nový název, barvu, odstraní popis a zachová ID i vazbu na aktivitu', async () => {
-    const tag = await create(personalPath, member, {
+    const tag = await create(personalPath, owner, {
       name: 'Běh',
       description: 'Ranní trénink',
       color: 'green',
@@ -111,7 +123,7 @@ describe('Úprava štítku (MongoDB)', () => {
       },
     });
 
-    const category = await request('POST', '/api/categories', member, {
+    const category = await request('POST', '/api/categories', owner, {
       name: 'Sport',
       color: 'blue',
       icon: 'folder',
@@ -119,7 +131,7 @@ describe('Úprava štítku (MongoDB)', () => {
     });
     assert.equal(category.status, 201);
 
-    const response = await request('PUT', `${personalPath}/${tag.id}`, member, {
+    const response = await request('PUT', `${personalPath}/${tag.id}`, owner, {
       name: '  Běhání ',
       color: 'red',
     });
@@ -127,19 +139,19 @@ describe('Úprava štítku (MongoDB)', () => {
     const updated = { id: tag.id, name: 'Běhání', color: 'red' };
     assert.deepEqual(tagSchema.tagResponse.parse(await response.json()), updated);
 
-    const list = await request('GET', personalPath, member);
+    const list = await request('GET', personalPath, owner);
     assert.deepEqual(tagSchema.listResponse.parse(await list.json()).items, [updated]);
     const saved = await prisma.activity.findUniqueOrThrow({ where: { id: activity.id } });
     assert.deepEqual(saved.tagIds, [tag.id]);
-    const categories = await request('GET', '/api/categories', member);
+    const categories = await request('GET', '/api/categories', owner);
     assert.deepEqual(categorySchema.listResponse.parse(await categories.json()).items[0].tags, [
       updated,
     ]);
   });
 
-  test('člen upraví skupinový štítek, který zůstane ve své skupině', async () => {
-    const tag = await create(groupPath, member, { name: 'les', color: 'green' });
-    const response = await request('PUT', `${groupPath}/${tag.id}`, member, {
+  test('vlastník upraví skupinový štítek, který zůstane ve své skupině, a člen nemá oprávnění', async () => {
+    const tag = await create(groupPath, owner, { name: 'les', color: 'green' });
+    const response = await request('PUT', `${groupPath}/${tag.id}`, owner, {
       name: 'Les',
       description: 'Výlety do lesa',
       color: 'green',
@@ -149,7 +161,7 @@ describe('Úprava štítku (MongoDB)', () => {
     assert.equal(saved.organizationId, groupId);
     assert.equal(saved.name, 'Les');
     assert.equal(saved.description, 'Výlety do lesa');
-    const groupTags = await request('GET', '/api/users/group-tags', member);
+    const groupTags = await request('GET', '/api/users/group-tags', owner);
     assert.deepEqual(tagSchema.groupListResponse.parse(await groupTags.json()).items, [
       {
         id: tag.id,
@@ -160,20 +172,26 @@ describe('Úprava štítku (MongoDB)', () => {
         organizationName: 'Turistika',
       },
     ]);
+    assert.equal(
+      (await request('PUT', `${groupPath}/${tag.id}`, member, { name: 'Pokus', color: 'red' }))
+        .status,
+      403,
+    );
+    assert.equal((await request('GET', groupPath, member)).status, 200);
   });
 
   test('odmítne název, který již má jiný štítek ve stejném rozsahu', async () => {
-    await create(personalPath, member, { name: 'Práce' });
-    const tag = await create(personalPath, member, { name: 'Škola' });
-    const response = await request('PUT', `${personalPath}/${tag.id}`, member, {
+    await create(personalPath, owner, { name: 'Práce' });
+    const tag = await create(personalPath, owner, { name: 'Škola' });
+    const response = await request('PUT', `${personalPath}/${tag.id}`, owner, {
       name: ' PRÁCE ',
       color: 'blue',
     });
     assert.equal(response.status, 409);
     assert.equal((await response.json()).error, 'Štítek s tímto názvem již existuje');
 
-    const group = await create(groupPath, member, { name: 'Škola' });
-    const renamed = await request('PUT', `${groupPath}/${group.id}`, member, {
+    const group = await create(groupPath, owner, { name: 'Škola' });
+    const renamed = await request('PUT', `${groupPath}/${group.id}`, owner, {
       name: 'Práce',
       color: 'blue',
     });
@@ -181,22 +199,22 @@ describe('Úprava štítku (MongoDB)', () => {
   });
 
   test('po přejmenování lze znovu vytvořit původní název a nový název je obsazený', async () => {
-    const tag = await create(personalPath, member, { name: 'Původní' });
-    const response = await request('PUT', `${personalPath}/${tag.id}`, member, {
+    const tag = await create(personalPath, owner, { name: 'Původní' });
+    const response = await request('PUT', `${personalPath}/${tag.id}`, owner, {
       name: 'Nový',
       color: 'blue',
     });
     assert.equal(response.status, 200);
-    assert.equal((await request('POST', personalPath, member, { name: 'nový' })).status, 409);
-    const recreated = await create(personalPath, member, { name: 'Původní' });
+    assert.equal((await request('POST', personalPath, owner, { name: 'nový' })).status, 409);
+    const recreated = await create(personalPath, owner, { name: 'Původní' });
     assert.notEqual(recreated.id, tag.id);
   });
 
   test('odmítne chybějící povinné údaje a neplatná data', async () => {
-    const tag = await create(personalPath, member, { name: 'Validace' });
+    const tag = await create(personalPath, owner, { name: 'Validace' });
     const path = `${personalPath}/${tag.id}`;
     for (const body of [{ color: 'blue' }, { name: '   ', color: 'blue' }]) {
-      const response = await request('PUT', path, member, body);
+      const response = await request('PUT', path, owner, body);
       assert.equal(response.status, 400);
       assert.equal((await response.json()).error, 'Chybějící povinné údaje');
     }
@@ -205,13 +223,13 @@ describe('Úprava štítku (MongoDB)', () => {
       { name: 'Validace', color: 'white' },
       { name: 'Validace', color: 'blue', organizationId: groupId },
     ]) {
-      assert.equal((await request('PUT', path, member, body)).status, 400);
+      assert.equal((await request('PUT', path, owner, body)).status, 400);
     }
   });
 
-  test('vyžaduje přihlášení, členství ve skupině a existující štítek v rozsahu', async () => {
-    const personal = await create(personalPath, member, { name: 'Soukromý' });
-    const group = await create(groupPath, member, { name: 'Skupinový' });
+  test('vyžaduje přihlášení, vlastnictví skupiny a existující štítek v rozsahu', async () => {
+    const personal = await create(personalPath, owner, { name: 'Soukromý' });
+    const group = await create(groupPath, owner, { name: 'Skupinový' });
     const body = { name: 'Změna', color: 'blue' };
 
     assert.equal(
@@ -219,12 +237,13 @@ describe('Úprava štítku (MongoDB)', () => {
       401,
     );
     assert.equal((await request('PUT', `${groupPath}/${group.id}`, undefined, body)).status, 401);
+    assert.equal((await request('PUT', `${groupPath}/${group.id}`, member, body)).status, 403);
     assert.equal((await request('PUT', `${groupPath}/${group.id}`, outsider, body)).status, 403);
     for (const [path, cookie] of [
       [`${personalPath}/${personal.id}`, outsider],
-      [`${personalPath}/${group.id}`, member],
-      [`${groupPath}/${personal.id}`, member],
-      [`${personalPath}/${randomUUID()}`, member],
+      [`${personalPath}/${group.id}`, owner],
+      [`${groupPath}/${personal.id}`, owner],
+      [`${personalPath}/${randomUUID()}`, owner],
     ]) {
       const response = await request('PUT', path, cookie, body);
       assert.equal(response.status, 404);
@@ -236,10 +255,10 @@ describe('Úprava štítku (MongoDB)', () => {
 
   test('souběžné vytvoření a přejmenování dovolí jen jeden normalizovaný název v každém rozsahu', async () => {
     for (const path of [personalPath, groupPath]) {
-      const current = await create(path, member, { name: 'Před souběhem' });
+      const current = await create(path, owner, { name: 'Před souběhem' });
       const responses = await Promise.all([
-        request('POST', path, member, { name: '  Čerstvý název ' }),
-        request('PUT', path + '/' + current.id, member, {
+        request('POST', path, owner, { name: '  Čerstvý název ' }),
+        request('PUT', path + '/' + current.id, owner, {
           name: 'C\u030cERSTVÝ NÁZEV',
           color: 'blue',
         }),
@@ -250,7 +269,7 @@ describe('Úprava štítku (MongoDB)', () => {
       assert.ok(conflict);
       assert.equal((await conflict.json()).error, 'Štítek s tímto názvem již existuje');
 
-      const list = await request('GET', path, member);
+      const list = await request('GET', path, owner);
       const { items } = tagSchema.listResponse.parse(await list.json());
       assert.equal(
         items.filter(
@@ -263,11 +282,11 @@ describe('Úprava štítku (MongoDB)', () => {
 
   test('při souběžném přejmenování dvou štítků na stejný název uspěje jediný požadavek', async () => {
     const tags = await Promise.all(
-      ['První štítek', 'Druhý štítek'].map((name) => create(groupPath, member, { name })),
+      ['První štítek', 'Druhý štítek'].map((name) => create(groupPath, owner, { name })),
     );
     const responses = await Promise.all(
       tags.map(({ id }) =>
-        request('PUT', groupPath + '/' + id, member, { name: 'Cílový štítek', color: 'blue' }),
+        request('PUT', groupPath + '/' + id, owner, { name: 'Cílový štítek', color: 'blue' }),
       ),
     );
     assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
@@ -280,17 +299,17 @@ describe('Úprava štítku (MongoDB)', () => {
 
   test('stejné názvy zůstanou oddělené mezi uživateli a skupinami se stejným názvem', async () => {
     const name = 'Izolovaný štítek';
-    const own = await create(personalPath, member, { name });
+    const own = await create(personalPath, owner, { name });
     const outside = await create(personalPath, outsider, { name });
     const otherGroupPath = '/api/organizations/' + otherGroupId + '/tags';
-    const inGroup = await create(groupPath, member, { name });
-    const inOtherGroup = await create(otherGroupPath, member, { name });
+    const inGroup = await create(groupPath, owner, { name });
+    const inOtherGroup = await create(otherGroupPath, owner, { name });
     assert.equal(new Set([own.id, outside.id, inGroup.id, inOtherGroup.id]).size, 4);
 
     const body = { name: 'Jiné jméno', color: 'blue' };
-    const crossed = await request('PUT', otherGroupPath + '/' + inGroup.id, member, body);
+    const crossed = await request('PUT', otherGroupPath + '/' + inGroup.id, owner, body);
     assert.equal(crossed.status, 404);
-    const groupTags = await request('GET', '/api/users/group-tags', member);
+    const groupTags = await request('GET', '/api/users/group-tags', owner);
     const { items } = tagSchema.groupListResponse.parse(await groupTags.json());
     const sameNameTags = items.filter((tag) => tag.name === name);
     assert.deepEqual(
@@ -303,7 +322,7 @@ describe('Úprava štítku (MongoDB)', () => {
   test('souběžné vytvoření kategorií využije jeden štítek a zachová obě přiřazení', async () => {
     const responses = await Promise.all(
       ['Turistika', 'Běh'].map((name, index) =>
-        request('POST', '/api/categories', member, {
+        request('POST', '/api/categories', owner, {
           name,
           color: 'blue',
           icon: 'folder',
@@ -323,13 +342,13 @@ describe('Úprava štítku (MongoDB)', () => {
     );
     assert.equal(first.tags.length, 1);
     assert.deepEqual(second.tags, first.tags);
-    const duplicate = await request('POST', personalPath, member, { name: 'Společný štítek' });
+    const duplicate = await request('POST', personalPath, owner, { name: 'Společný štítek' });
     assert.equal(duplicate.status, 409);
   });
 
   // Skupina založená přes API zkopíruje vybrané osobní štítky do skupiny.
   async function createGroupWithTags(tags: string[]) {
-    const response = await request('POST', '/api/organizations', member, {
+    const response = await request('POST', '/api/organizations', owner, {
       name: 'Hory',
       description: 'Skupina pro výlety',
       categories: [],
@@ -342,14 +361,14 @@ describe('Úprava štítku (MongoDB)', () => {
   }
 
   async function groupDetail(id: string) {
-    const response = await request('GET', `/api/organizations/${id}`, member);
+    const response = await request('GET', `/api/organizations/${id}`, owner);
     assert.equal(response.status, 200);
     const { tags, tagColors } = await response.json();
     return { tags, tagColors };
   }
 
   test('úprava osobního štítku se promítne do skupiny, kterou uživatel založil', async () => {
-    const tag = await create(personalPath, member, { name: 'Vrcholy', color: 'green' });
+    const tag = await create(personalPath, owner, { name: 'Vrcholy', color: 'green' });
     const id = await createGroupWithTags(['Vrcholy']);
     // Jiný člen skupiny se stejně pojmenovaným osobním štítkem kopii nezmění.
     await prisma.member.create({
@@ -366,7 +385,7 @@ describe('Úprava štítku (MongoDB)', () => {
       tagColors: [{ name: 'Vrcholy', color: 'green' }],
     });
 
-    const response = await request('PUT', `${personalPath}/${tag.id}`, member, {
+    const response = await request('PUT', `${personalPath}/${tag.id}`, owner, {
       name: 'Štíty',
       description: 'Horské štíty',
       color: 'blue',
@@ -382,11 +401,11 @@ describe('Úprava štítku (MongoDB)', () => {
   });
 
   test('kolize názvu ve skupině odmítne celou úpravu osobního štítku', async () => {
-    const tag = await create(personalPath, member, { name: 'Skály', color: 'green' });
+    const tag = await create(personalPath, owner, { name: 'Skály', color: 'green' });
     const id = await createGroupWithTags(['Skály']);
-    await create(`/api/organizations/${id}/tags`, member, { name: 'Útes', color: 'red' });
+    await create(`/api/organizations/${id}/tags`, owner, { name: 'Útes', color: 'red' });
 
-    const response = await request('PUT', `${personalPath}/${tag.id}`, member, {
+    const response = await request('PUT', `${personalPath}/${tag.id}`, owner, {
       name: 'útes',
       color: 'blue',
     });

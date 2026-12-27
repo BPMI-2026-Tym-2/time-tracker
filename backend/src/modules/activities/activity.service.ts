@@ -13,14 +13,18 @@ import { activityMapper } from './activity.mapper.js';
 import { activityRepository, type ActivityRecorder } from './activity.repository.js';
 
 async function listActivities(
-  recorder: ActivityRecorder,
+  userId: string,
   query: ListActivitiesQuery,
+  organizationId?: string,
 ): Promise<ListActivitiesResponse> {
+  const recorder: ActivityRecorder = organizationId ? { organizationId } : { userId };
   const activities = await activityRepository.findActivities(recorder, query);
   const hasFilters = Boolean(query.from || query.to || query.categoryId || query.tagId);
 
   return {
-    items: activities.map(activityMapper.toActivityResponse),
+    items: activities.map((activity) =>
+      activityMapper.toActivityResponse(activity, activity.userId === userId),
+    ),
     hasActivities:
       activities.length > 0 || (hasFilters && (await activityRepository.hasActivities(recorder))),
   };
@@ -32,7 +36,7 @@ async function createActivity(
   organizationId?: string,
 ): Promise<ActivityResponse> {
   const activity = await activityRepository.createActivity(input, userId, organizationId);
-  return activityMapper.toActivityResponse(activity);
+  return activityMapper.toActivityResponse(activity, true);
 }
 
 async function getOwnedActivity(activityId: string, userId: string, organizationId?: string) {
@@ -43,13 +47,76 @@ async function getOwnedActivity(activityId: string, userId: string, organization
   return activity;
 }
 
+async function buildActivityDetailResponse(
+  activity: Awaited<ReturnType<typeof getOwnedActivity>>,
+  viewerUserId: string,
+): Promise<ActivityDetailResponse> {
+  const isAuthor = activity.userId === viewerUserId;
+  const [author, categories, tags] = await Promise.all([
+    activityRepository.findActivityAuthor(activity.userId),
+    activityRepository.findActivityCategories(
+      activity.categoryIds,
+      activity.userId,
+      activity.organizationId,
+    ),
+    activityRepository.findActivityTags(activity.tagIds, activity.userId, activity.organizationId),
+  ]);
+  const categoryById = new Map(
+    categories.map(({ id, name, color }) => [id, { id, name, color: color ?? undefined }]),
+  );
+  const tagById = new Map(tags.map((tag) => [tag.id, tag]));
+
+  return activityMapper.toActivityDetailResponse(activity, {
+    isAuthor,
+    author: author ?? { id: activity.userId, name: 'Neznámý', surname: 'uživatel' },
+    categories: activity.categoryIds.flatMap((id) => {
+      const category = categoryById.get(id);
+      return category ? [category] : [];
+    }),
+    tags: activity.tagIds.flatMap((id) => {
+      const tag = tagById.get(id);
+      return tag ? [tag] : [];
+    }),
+  });
+}
+
 async function getActivityDetail(
   activityId: string,
   userId: string,
   organizationId?: string,
 ): Promise<ActivityDetailResponse> {
-  const activity = await getOwnedActivity(activityId, userId, organizationId);
-  return activityMapper.toActivityDetailResponse(activity);
+  const activity = organizationId
+    ? await activityRepository.findRecorderActivity(activityId, organizationId)
+    : await getOwnedActivity(activityId, userId);
+  if (!activity) {
+    throw new AppError('Aktivita nebyla nalezena.', 404);
+  }
+  return buildActivityDetailResponse(activity, userId);
+}
+
+function buildTagOwnerCategoriesMap(categories: { id: string; tagIds: string[] }[]) {
+  const ownersByTagId = new Map<string, Set<string>>();
+  for (const category of categories) {
+    for (const tagId of category.tagIds) {
+      const owners = ownersByTagId.get(tagId) ?? new Set<string>();
+      owners.add(category.id);
+      ownersByTagId.set(tagId, owners);
+    }
+  }
+  return ownersByTagId;
+}
+
+function isTagAllowedForCategories(
+  tagId: string,
+  categoryIdSet: Set<string>,
+  ownersByTagId: Map<string, Set<string>>,
+) {
+  const owners = ownersByTagId.get(tagId);
+  if (!owners || owners.size === 0) return true;
+  for (const ownerCategoryId of owners) {
+    if (categoryIdSet.has(ownerCategoryId)) return true;
+  }
+  return false;
 }
 
 async function updateActivity(
@@ -61,11 +128,22 @@ async function updateActivity(
   const activity = await getOwnedActivity(activityId, userId, organizationId);
   const { categoryIds = [], tagIds = [], sharedOrganizationIds = [] } = input;
   const scope = activity.organizationId;
-  const [categoryCount, tagCount, organizationCount] = await Promise.all([
+  const effectiveCategoryIds = input.categoryIds ?? activity.categoryIds;
+  const tagsToCheckForCategory =
+    input.tagIds !== undefined
+      ? input.tagIds
+      : input.categoryIds !== undefined
+        ? activity.tagIds
+        : [];
+
+  const [categoryCount, tagCount, organizationCount, categoriesOwningTags] = await Promise.all([
     categoryIds.length && activityRepository.countAssignableCategories(categoryIds, userId, scope),
     tagIds.length && activityRepository.countAssignableTags(tagIds, userId, scope),
     sharedOrganizationIds.length &&
       activityRepository.countShareableOrganizations(sharedOrganizationIds, userId),
+    tagsToCheckForCategory.length
+      ? activityRepository.findCategoriesForTags(tagsToCheckForCategory, userId, scope)
+      : [],
   ]);
   if (categoryCount !== categoryIds.length || organizationCount !== sharedOrganizationIds.length) {
     throw new AppError(invalidActivityFieldMessage, 400);
@@ -74,9 +152,34 @@ async function updateActivity(
     throw new AppError('Vybraný štítek již neexistuje nebo byl odstraněn.', 409);
   }
 
+  let updateInput = input;
+  if (categoriesOwningTags.length > 0) {
+    const ownersByTagId = buildTagOwnerCategoriesMap(categoriesOwningTags);
+    const effectiveCategoryIdSet = new Set(effectiveCategoryIds);
+
+    if (input.tagIds !== undefined) {
+      const hasDisallowedTag = input.tagIds.some(
+        (tagId) => !isTagAllowedForCategories(tagId, effectiveCategoryIdSet, ownersByTagId),
+      );
+      if (hasDisallowedTag) {
+        throw new AppError(
+          'Vybraný štítek lze přiřadit pouze k aktivitě s příslušnou kategorií.',
+          400,
+        );
+      }
+    } else if (input.categoryIds !== undefined) {
+      const prunedTagIds = activity.tagIds.filter((tagId) =>
+        isTagAllowedForCategories(tagId, effectiveCategoryIdSet, ownersByTagId),
+      );
+      if (prunedTagIds.length !== activity.tagIds.length) {
+        updateInput = { ...input, tagIds: prunedTagIds };
+      }
+    }
+  }
+
   const updated = await activityRepository.updateOwnedActivity(
     activityId,
-    input,
+    updateInput,
     userId,
     organizationId,
   );
@@ -85,7 +188,7 @@ async function updateActivity(
     throw new AppError(invalidActivityFieldMessage, 400);
   }
 
-  return activityMapper.toActivityDetailResponse(updated);
+  return buildActivityDetailResponse(updated, userId);
 }
 
 async function deleteActivity(
@@ -127,7 +230,7 @@ async function shareActivity(
     message,
   );
   if (sharedActivity) {
-    return activityMapper.toActivityResponse(sharedActivity);
+    return activityMapper.toActivityResponse(sharedActivity, true);
   }
 
   const currentActivity = await activityRepository.findActivityById(activityId);

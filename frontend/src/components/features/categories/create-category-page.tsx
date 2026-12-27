@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info, Tag, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
@@ -30,11 +30,13 @@ function normalizeTagName(name: string) {
 
 export function CreateCategoryPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialGroupId = searchParams.get('groupId') ?? '';
   const queryClient = useQueryClient();
   const session = authClient.useSession();
   const userId = session.data?.user.id;
   const [name, setName] = useState('');
-  const [organizationId, setOrganizationId] = useState('');
+  const [organizationId, setOrganizationId] = useState(initialGroupId);
   const [color, setColor] = useState<CategoryResponse['color']>('green');
   const [icon, setIcon] = useState<CategoryResponse['icon']>('folder');
   const [useTags, setUseTags] = useState(false);
@@ -74,7 +76,9 @@ export function CreateCategoryPage() {
     setError('');
     setSaving(false);
     submitting.current = false;
-    router.push('/categories');
+    router.push(
+      initialGroupId ? `/groups/${encodeURIComponent(initialGroupId)}/categories` : '/categories',
+    );
   }
 
   function addTag() {

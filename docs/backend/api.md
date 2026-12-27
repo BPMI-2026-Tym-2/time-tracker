@@ -25,14 +25,16 @@ JSON požadavek obsahuje `name` (1 až 200 znaků po oříznutí), `startedAt` a
 `endedAt` (ISO 8601 s časovou zónou). Konec musí být po začátku. Odpověď `201`
 obsahuje uloženou aktivitu ve stejném formátu jako položka seznamu.
 
-### Detail vlastní aktivity
+### Detail aktivity
 
 - `GET /api/users/activities/:activityId` vrací detail vlastní aktivity z osobního záznamníku.
-- `GET /api/organizations/:organizationId/activities/:activityId` vrací detail vlastní aktivity uložené ve skupině nebo s ní sdílené. Vyžaduje členství ve skupině.
+- `GET /api/organizations/:organizationId/activities/:activityId` vrací detail libovolné aktivity uložené ve skupině nebo s ní sdílené. Vyžaduje členství ve skupině.
 
 Odpověď `200` obsahuje stejná pole jako položka seznamu a navíc `organizationId`
-(`null` pro osobní aktivitu) a `sharedOrganizationIds`. Pro cizí aktivitu
-nebo ID mimo vybraný záznamník vrací API `404`.
+(`null` pro osobní aktivitu), `sharedOrganizationIds`, `isAuthor`,
+`author` (`{ id, name, surname }`), vyřešené `categories` a `tags` (`{ id, name, color? }`).
+Pokud volající není autorem aktivity (`isAuthor: false`), odpověď **neobsahuje `description`**
+(pole je vynecháno). Pro ID mimo vybraný záznamník vrací API `404`.
 
 Stejné cesty přijímají `PATCH` pro automatické uložení úprav. Požadavek obsahuje
 alespoň jedno z polí `name`, `description`, `startedAt`, `endedAt`,
@@ -42,6 +44,7 @@ aktualizovaný detail.
 - `name` (1 až 200 znaků) a `description` (1 až 2000 znaků) musí po oříznutí obsahovat text, pokud jsou součástí požadavku.
 - Časy se posílají ve formátu ISO 8601 s časovou zónou. Konec musí být po začátku. Při změně data lze poslat obě časové hranice společně.
 - Pole ID nahrazují dosavadní výběr. Prázdné pole výběr vymaže. Kategorie a štítky musí patřit do původního záznamníku aktivity a sdílení lze nastavit do skupin, ve kterých je uživatel zakladatelem nebo členem.
+- Pokud štítek patří k určité kategorii, lze ho k aktivitě přiřadit pouze tehdy, pokud má aktivita tuto kategorii přiřazenou (jinak `400`). Při odebrání kategorie z aktivity se její přiřazené štítky z aktivity automaticky odeberou.
 - Odebráním skupiny ze sdílení se odstraní i její uložené zprávy.
 
 Při neplatné hodnotě API vrací `400` s tělem `{"error":"Špatně vyplněné pole."}`
@@ -73,8 +76,11 @@ obsahuje aktivitu ve stejném formátu jako položka seznamu.
 ## Štítky
 
 - `GET /api/users/group-tags` vrací štítky dostupné v přehledu uživatele. Každá položka obsahuje `organizationId` a `organizationName`.
+- `GET /api/organizations/:organizationId/tags` vrací štítky skupiny pro zakladatele i členy skupiny.
+- `POST /api/organizations/:organizationId/tags` vytvoří štítek ve skupině. Přístup má pouze vlastník skupiny (`owner`).
 - `PUT /api/users/tags/:tagId` upraví osobní štítek přihlášeného uživatele.
-- `PUT /api/organizations/:organizationId/tags/:tagId` upraví štítek ve skupině, ve které je přihlášený uživatel zakladatelem nebo členem.
+- `PUT /api/organizations/:organizationId/tags/:tagId` upraví štítek ve skupině. Přístup má pouze vlastník skupiny (`owner`).
+- `DELETE /api/organizations/:organizationId/tags/:tagId` odstraní štítek ze skupiny a odpojí ho ze souvisejících aktivit i kategorií. Přístup má pouze vlastník skupiny (`owner`). Odpověď je `204`.
 
 Požadavek na úpravu obsahuje povinná pole `name` a `color` a nepovinné pole
 `description`. Vynechaný nebo prázdný popis se smaže. Odpověď `200` vrací

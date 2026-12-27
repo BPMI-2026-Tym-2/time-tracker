@@ -108,11 +108,11 @@ export async function listPersonalTags(
   return { items };
 }
 
-export async function deleteTag(tagId: string): Promise<void> {
+export async function deleteTag(tagId: string, organizationId?: string | null): Promise<void> {
   const trimmedId = tagId.trim();
   if (!trimmedId) throw new Error(deleteTagErrorMessage);
 
-  const response = await fetch(`${tagUrl('')}/${encodeURIComponent(trimmedId)}`, {
+  const response = await fetch(`${tagUrl(organizationId ?? '')}/${encodeURIComponent(trimmedId)}`, {
     method: 'DELETE',
     credentials: 'include',
   }).catch(() => {

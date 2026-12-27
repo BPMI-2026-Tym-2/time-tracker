@@ -17,9 +17,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { tagColors } from './tag-colors';
 
 export function CreateTagDialog({
+  organizationId = '',
   onCreate,
 }: {
-  onCreate: (input: CreateTagRequest) => Promise<void>;
+  organizationId?: string;
+  onCreate: (input: CreateTagRequest, organizationId: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string>();
@@ -49,7 +51,7 @@ export function CreateTagDialog({
     setSaving(true);
     setError(undefined);
     try {
-      await onCreate(result.data);
+      await onCreate(result.data, organizationId);
       setOpen(false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Chyba při ukládání štítku');
@@ -78,7 +80,7 @@ export function CreateTagDialog({
       <DialogContent
         initialFocus={nameInput}
         showCloseButton={false}
-        className="max-h-[calc(100dvh-2rem)] gap-6 overflow-y-auto rounded-3xl bg-white p-6 text-[#141c2e] sm:max-w-[520px] sm:p-7"
+        className="max-h-[calc(100dvh-2rem)] gap-6 overflow-y-auto overscroll-contain rounded-3xl bg-white p-6 text-[#141c2e] sm:max-w-[520px] sm:p-7"
       >
         <DialogTitle className="flex items-center gap-4 pr-10 text-2xl font-bold sm:text-3xl">
           <Tag aria-hidden="true" className="size-8 shrink-0" />
@@ -128,7 +130,7 @@ export function CreateTagDialog({
                   id={`${id}-description`}
                   name="description"
                   maxLength={2000}
-                  placeholder="Např. pracovní schůzky, úkoly pro klienty, ..."
+                  placeholder="Např. pracovní schůzky, úkoly pro klienty, …"
                   className="min-h-20 rounded-xl border-[#d1d5df] bg-white px-4 py-3"
                 />
               </div>

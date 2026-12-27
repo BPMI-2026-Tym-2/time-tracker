@@ -111,6 +111,7 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
           name: 'Shared',
           userId: outsider.userId,
           startedAt: new Date('2026-11-16T08:00:00Z'),
+          description: 'Tajný popis autora',
           sharedOrganizationIds: [organizationId],
           categoryIds: ['work'],
           tagIds: ['planning'],
@@ -160,6 +161,7 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       ['Shared', 'Group'],
     );
     assert.equal(group.hasActivities, true);
+    assert.equal('description' in group.items[0], false);
     assert.deepEqual(await readRecorder(groupPath, ownerCookie), group);
   });
 
@@ -176,6 +178,10 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       ...personal,
       organizationId: null,
       sharedOrganizationIds: [],
+      isAuthor: true,
+      author: { id: userIds[0], name: 'Test', surname: 'Recorder' },
+      categories: [],
+      tags: [],
     });
 
     const groupResponse = await fetch(baseURL + groupDetail, { headers });
@@ -184,6 +190,30 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       ...group,
       organizationId,
       sharedOrganizationIds: [organizationId],
+      isAuthor: true,
+      author: { id: userIds[0], name: 'Test', surname: 'Recorder' },
+      categories: [],
+      tags: [],
+    });
+
+    const sharedResponse = await fetch(`${baseURL}${groupPath}/${shared.id}`, { headers });
+    assert.equal(sharedResponse.status, 200);
+    const sharedBody = await sharedResponse.json();
+    assert.equal('description' in sharedBody, false);
+    assert.deepEqual(activitySchema.detailResponse.parse(sharedBody), {
+      id: shared.id,
+      name: shared.name,
+      ...(shared.recurrence && { recurrence: shared.recurrence }),
+      startedAt: shared.startedAt,
+      endedAt: shared.endedAt,
+      categoryIds: shared.categoryIds,
+      tagIds: shared.tagIds,
+      organizationId: null,
+      sharedOrganizationIds: [organizationId],
+      isAuthor: false,
+      author: { id: userIds[2], name: 'Test', surname: 'Recorder' },
+      categories: [],
+      tags: [],
     });
 
     assert.equal((await fetch(baseURL + personalDetail)).status, 401);
@@ -192,7 +222,6 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       404,
     );
     assert.equal((await fetch(`${baseURL}${personalPath}/${group.id}`, { headers })).status, 404);
-    assert.equal((await fetch(`${baseURL}${groupPath}/${shared.id}`, { headers })).status, 404);
     assert.equal(
       (await fetch(baseURL + groupDetail, { headers: { Cookie: outsiderCookie } })).status,
       403,
@@ -279,6 +308,9 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     assert.equal(savedGroup.description, 'Týmová porada');
     assert.equal(savedGroup.recurrence, 'none');
     assert.deepEqual((await readRecorder(groupPath + filters)).items, [savedGroup]);
+    const [otherView] = (await readRecorder(groupPath + filters, ownerCookie)).items;
+    assert.equal(otherView.id, savedGroup.id);
+    assert.equal('description' in otherView, false);
     assert.deepEqual((await readRecorder(personalPath + filters)).items, [saved]);
   });
 
@@ -371,11 +403,32 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       categoryIds: [category.id],
       tagIds: [tag.id],
       sharedOrganizationIds: [organizationId],
+      categories: [
+        { id: category.id, name: category.name, ...(category.color && { color: category.color }) },
+      ],
+      tags: [{ id: tag.id, name: tag.name, color: tag.color }],
     });
     assert.ok((await readRecorder(groupPath)).items.some(({ id }) => id === activity.id));
     const shared = await fetch(baseURL + sharedPath, { headers });
     assert.equal(shared.status, 200);
     assert.deepEqual(activitySchema.detailResponse.parse(await shared.json()), saved);
+
+    const sharedForOwner = await fetch(baseURL + sharedPath, { headers: { Cookie: ownerCookie } });
+    assert.equal(sharedForOwner.status, 200);
+    const sharedForOwnerBody = await sharedForOwner.json();
+    assert.equal('description' in sharedForOwnerBody, false);
+    const sharedForOwnerDetail = activitySchema.detailResponse.parse(sharedForOwnerBody);
+    assert.equal(sharedForOwnerDetail.isAuthor, false);
+    assert.equal(sharedForOwnerDetail.description, undefined);
+    assert.deepEqual(sharedForOwnerDetail.author, {
+      id: userId,
+      name: 'Test',
+      surname: 'Recorder',
+    });
+    assert.deepEqual(sharedForOwnerDetail.categories, [
+      { id: category.id, name: category.name, ...(category.color && { color: category.color }) },
+    ]);
+    assert.deepEqual(sharedForOwnerDetail.tags, [{ id: tag.id, name: tag.name, color: tag.color }]);
 
     const invalidPatches = [
       {},
@@ -425,6 +478,8 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
       categoryIds: [],
       tagIds: [],
       sharedOrganizationIds: [],
+      categories: [],
+      tags: [],
     });
     assert.equal((await fetch(baseURL + sharedPath, { headers })).status, 404);
     assert.ok((await readRecorder(groupPath)).items.every(({ id }) => id !== activity.id));
@@ -625,5 +680,208 @@ describe('Zobrazení záznamníku a přidání aktivity (MongoDB)', () => {
     }
     const stored = await prisma.activity.findUniqueOrThrow({ where: { id: activity.id } });
     assert.deepEqual(stored.categoryIds, [sport.id]);
+  });
+
+  test('odstraní jednotlivou i všechny kategorie z osobní i skupinové aktivity', async () => {
+    const userId = userIds[0];
+    const [work, sport, groupWork, groupSport, tag] = await Promise.all([
+      prisma.category.create({ data: { userId, name: 'Práce odstranit', color: 'green' } }),
+      prisma.category.create({ data: { userId, name: 'Sport odstranit', color: 'blue' } }),
+      prisma.category.create({
+        data: { organizationId, name: 'Skupina A', color: 'green' },
+      }),
+      prisma.category.create({
+        data: { organizationId, name: 'Skupina B', color: 'blue' },
+      }),
+      prisma.personalTag.create({
+        data: {
+          userId,
+          name: 'Zachovaný štítek',
+          normalizedName: 'zachovaný štítek',
+          color: 'purple',
+        },
+      }),
+    ]);
+
+    const personal = await prisma.activity.create({
+      data: {
+        userId,
+        name: 'Osobní s kategoriemi',
+        description: 'Původní popis',
+        startedAt: '2026-12-13T09:00:00Z',
+        endedAt: '2026-12-13T10:00:00Z',
+        categoryIds: [work.id, sport.id],
+        tagIds: [tag.id],
+      },
+    });
+    const personalDetail = `${personalPath}/${personal.id}`;
+
+    const removedOne = await patchActivity(personalDetail, { categoryIds: [sport.id] });
+    assert.equal(removedOne.status, 200);
+    const afterOne = activitySchema.detailResponse.parse(await removedOne.json());
+    assert.deepEqual(afterOne.categoryIds, [sport.id]);
+    assert.equal(afterOne.name, 'Osobní s kategoriemi');
+    assert.equal(afterOne.description, 'Původní popis');
+    assert.deepEqual(afterOne.tagIds, [tag.id]);
+    assert.deepEqual(
+      (await readRecorder(personalPath)).items.find(({ id }) => id === personal.id)?.categoryIds,
+      [sport.id],
+    );
+
+    const removedAll = await patchActivity(personalDetail, { categoryIds: [] });
+    assert.equal(removedAll.status, 200);
+    assert.deepEqual(activitySchema.detailResponse.parse(await removedAll.json()).categoryIds, []);
+    assert.deepEqual(
+      (await readRecorder(personalPath)).items.find(({ id }) => id === personal.id)?.categoryIds,
+      [],
+    );
+
+    const groupActivity = await prisma.activity.create({
+      data: {
+        userId,
+        organizationId,
+        name: 'Skupinová s kategoriemi',
+        startedAt: '2026-12-13T11:00:00Z',
+        endedAt: '2026-12-13T12:00:00Z',
+        categoryIds: [groupWork.id, groupSport.id],
+      },
+    });
+    const groupDetail = `${groupPath}/${groupActivity.id}`;
+
+    assert.equal((await patchActivity(personalDetail, { categoryIds: [] }, '')).status, 401);
+    assert.equal(
+      (await patchActivity(personalDetail, { categoryIds: [] }, ownerCookie)).status,
+      404,
+    );
+    assert.equal(
+      (await patchActivity(groupDetail, { categoryIds: [] }, outsiderCookie)).status,
+      403,
+    );
+
+    const groupRemovedOne = await patchActivity(groupDetail, { categoryIds: [groupSport.id] });
+    assert.equal(groupRemovedOne.status, 200);
+    assert.deepEqual(
+      activitySchema.detailResponse.parse(await groupRemovedOne.json()).categoryIds,
+      [groupSport.id],
+    );
+
+    const groupRemovedAll = await patchActivity(groupDetail, { categoryIds: [] });
+    assert.equal(groupRemovedAll.status, 200);
+    assert.deepEqual(
+      activitySchema.detailResponse.parse(await groupRemovedAll.json()).categoryIds,
+      [],
+    );
+    assert.deepEqual(
+      (await readRecorder(groupPath)).items.find(({ id }) => id === groupActivity.id)?.categoryIds,
+      [],
+    );
+  });
+
+  test('štítek patřící ke kategorii lze přiřadit jen s danou kategorií a při jejím odebrání se sám odebere', async () => {
+    const [userId] = userIds;
+    const [freeTag, boundTag, groupFreeTag, groupBoundTag] = await Promise.all([
+      prisma.personalTag.create({
+        data: { userId, name: 'Volný osobní', normalizedName: 'volný osobní', color: 'blue' },
+      }),
+      prisma.personalTag.create({
+        data: {
+          userId,
+          name: 'Kategorický osobní',
+          normalizedName: 'kategorický osobní',
+          color: 'green',
+        },
+      }),
+      prisma.tag.create({
+        data: {
+          organizationId,
+          name: 'Volný skupinový',
+          normalizedName: 'volný skupinový',
+          color: 'blue',
+        },
+      }),
+      prisma.tag.create({
+        data: {
+          organizationId,
+          name: 'Kategorický skupinový',
+          normalizedName: 'kategorický skupinový',
+          color: 'green',
+        },
+      }),
+    ]);
+    const [personalCat, groupCat] = await Promise.all([
+      prisma.category.create({
+        data: { userId, name: 'S vazbou osobní', useTags: true, tagIds: [boundTag.id] },
+      }),
+      prisma.category.create({
+        data: {
+          organizationId,
+          name: 'S vazbou skupinová',
+          useTags: true,
+          tagIds: [groupBoundTag.id],
+        },
+      }),
+    ]);
+    const [personalActivity, groupActivity] = await Promise.all([
+      prisma.activity.create({
+        data: {
+          userId,
+          name: 'Osobní test vazby',
+          startedAt: '2026-12-14T09:00:00Z',
+          endedAt: '2026-12-14T10:00:00Z',
+        },
+      }),
+      prisma.activity.create({
+        data: {
+          userId,
+          organizationId,
+          name: 'Skupinový test vazby',
+          startedAt: '2026-12-14T11:00:00Z',
+          endedAt: '2026-12-14T12:00:00Z',
+        },
+      }),
+    ]);
+
+    for (const { detailPath, categoryId, freeTagId, boundTagId } of [
+      {
+        detailPath: `${personalPath}/${personalActivity.id}`,
+        categoryId: personalCat.id,
+        freeTagId: freeTag.id,
+        boundTagId: boundTag.id,
+      },
+      {
+        detailPath: `${groupPath}/${groupActivity.id}`,
+        categoryId: groupCat.id,
+        freeTagId: groupFreeTag.id,
+        boundTagId: groupBoundTag.id,
+      },
+    ]) {
+      const rejected = await patchActivity(detailPath, { tagIds: [boundTagId] });
+      assert.equal(rejected.status, 400);
+
+      const withFreeOnly = await patchActivity(detailPath, { tagIds: [freeTagId] });
+      assert.equal(withFreeOnly.status, 200);
+      assert.deepEqual(activitySchema.detailResponse.parse(await withFreeOnly.json()).tagIds, [
+        freeTagId,
+      ]);
+
+      const withCategoryAndBound = await patchActivity(detailPath, {
+        categoryIds: [categoryId],
+        tagIds: [freeTagId, boundTagId],
+      });
+      assert.equal(withCategoryAndBound.status, 200);
+      const assigned = activitySchema.detailResponse.parse(await withCategoryAndBound.json());
+      assert.deepEqual(assigned.categoryIds, [categoryId]);
+      assert.deepEqual(assigned.tagIds, [freeTagId, boundTagId]);
+
+      const afterCategoryRemoved = await patchActivity(detailPath, { categoryIds: [] });
+      assert.equal(afterCategoryRemoved.status, 200);
+      const pruned = activitySchema.detailResponse.parse(await afterCategoryRemoved.json());
+      assert.deepEqual(pruned.categoryIds, []);
+      assert.deepEqual(pruned.tagIds, [freeTagId]);
+      assert.deepEqual(
+        pruned.tags.map(({ id }) => id),
+        [freeTagId],
+      );
+    }
   });
 });

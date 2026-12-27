@@ -1,6 +1,7 @@
 import express from 'express';
 import { errorHandler } from './shared/errors/error-handler.js';
 import { corsMiddleware } from './shared/http/cors.js';
+import { healthCheck } from './shared/http/health.js';
 import organizationRouter from './modules/organizations/organization.routes.js';
 import { categoryRouter } from './modules/categories/category.routes.js';
 import { userRouter } from './modules/users/user.routes.js';
@@ -11,8 +12,13 @@ import authRouter from './modules/auth/auth.routes.js';
 const app = express();
 const apiRouter = express.Router();
 
+app.set('trust proxy', 1);
+
 // Přidání /api prefixu pro všechny endpointy
 app.use('/api', apiRouter);
+
+// Veřejný healthcheck pro Docker a reverse proxy
+apiRouter.get('/health', healthCheck);
 
 // Tyto endpoity jsou veřejné a nevyžadují autentizaci
 apiRouter.use(corsMiddleware);

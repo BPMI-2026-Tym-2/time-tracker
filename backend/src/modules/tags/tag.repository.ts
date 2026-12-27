@@ -83,30 +83,41 @@ export async function countActivitiesByTagIds(tagIds: string[]) {
   return counts;
 }
 
+async function detachTagFromActivitiesAndCategories(tx: Prisma.TransactionClient, id: string) {
+  // Aktivity a kategorie zůstávají, jen přestanou odkazovat na odstraněný štítek.
+  const activities = await tx.activity.findMany({
+    where: { tagIds: { has: id } },
+    select: { id: true, tagIds: true },
+  });
+  for (const activity of activities) {
+    await tx.activity.update({
+      where: { id: activity.id },
+      data: { tagIds: activity.tagIds.filter((tagId) => tagId !== id) },
+    });
+  }
+  const categories = await tx.category.findMany({
+    where: { tagIds: { has: id } },
+    select: { id: true, tagIds: true },
+  });
+  for (const category of categories) {
+    await tx.category.update({
+      where: { id: category.id },
+      data: { tagIds: category.tagIds.filter((tagId) => tagId !== id) },
+    });
+  }
+}
+
 export function deletePersonalTagById(userId: string, id: string) {
   return prisma.$transaction(async (tx) => {
-    // Aktivity a kategorie zůstávají, jen přestanou odkazovat na odstraněný štítek.
-    const activities = await tx.activity.findMany({
-      where: { tagIds: { has: id } },
-      select: { id: true, tagIds: true },
-    });
-    for (const activity of activities) {
-      await tx.activity.update({
-        where: { id: activity.id },
-        data: { tagIds: activity.tagIds.filter((tagId) => tagId !== id) },
-      });
-    }
-    const categories = await tx.category.findMany({
-      where: { tagIds: { has: id } },
-      select: { id: true, tagIds: true },
-    });
-    for (const category of categories) {
-      await tx.category.update({
-        where: { id: category.id },
-        data: { tagIds: category.tagIds.filter((tagId) => tagId !== id) },
-      });
-    }
+    await detachTagFromActivitiesAndCategories(tx, id);
     await tx.personalTag.delete({ where: { id, userId } });
+  });
+}
+
+export function deleteGroupTagById(organizationId: string, id: string) {
+  return prisma.$transaction(async (tx) => {
+    await detachTagFromActivitiesAndCategories(tx, id);
+    await tx.tag.delete({ where: { id, organizationId } });
   });
 }
 

@@ -5,6 +5,7 @@ import { toTagResponse } from './tag.mapper.js';
 import { duplicateTagNameMessage, normalizeTagName } from './tag-name.js';
 import {
   countActivitiesByTagIds,
+  deleteGroupTagById,
   deletePersonalTagById,
   findMemberGroupTags,
   findTagById,
@@ -30,6 +31,16 @@ export async function deletePersonalTag(userId: string, id: string) {
   if (!(await findTagById({ userId }, id))) throw new AppError(deletedMessage, 404);
   try {
     await deletePersonalTagById(userId, id);
+  } catch (error) {
+    if (isPrismaError(error) && error.code === 'P2025') throw new AppError(deletedMessage, 404);
+    throw error;
+  }
+}
+
+export async function deleteGroupTag(organizationId: string, id: string) {
+  if (!(await findTagById({ organizationId }, id))) throw new AppError(deletedMessage, 404);
+  try {
+    await deleteGroupTagById(organizationId, id);
   } catch (error) {
     if (isPrismaError(error) && error.code === 'P2025') throw new AppError(deletedMessage, 404);
     throw error;

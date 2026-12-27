@@ -36,6 +36,8 @@ export type DeleteTagDialogProps = {
   tagName: string;
   noteCount?: number;
   isPersonalTag: boolean;
+  organizationId?: string | null;
+  canDelete?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDeleted?: () => void;
@@ -44,8 +46,10 @@ export type DeleteTagDialogProps = {
 export function DeleteTagDialog({
   tagId,
   tagName,
-  noteCount = 0,
+  noteCount,
   isPersonalTag,
+  organizationId = null,
+  canDelete: canDeleteProp,
   open,
   onOpenChange,
   onDeleted,
@@ -53,8 +57,9 @@ export function DeleteTagDialog({
   const { data: session } = authClient.useSession();
   const deleteMutation = useDeleteTag();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const canDelete = Boolean(session?.user.id) && isPersonalTag && Boolean(tagId.trim());
-  const { preposition, countLabel } = formatActivityCountPhrase(noteCount);
+  const canDelete =
+    Boolean(session?.user.id) && (canDeleteProp ?? isPersonalTag) && Boolean(tagId.trim());
+  const { preposition, countLabel } = formatActivityCountPhrase(noteCount ?? 0);
 
   function handleOpenChange(nextOpen: boolean) {
     if (deleteMutation.isPending) return;
@@ -69,35 +74,38 @@ export function DeleteTagDialog({
     if (!canDelete || deleteMutation.isPending) return;
     setErrorMessage(null);
 
-    deleteMutation.mutate(tagId, {
-      onSuccess: () => {
-        onOpenChange(false);
-        toast.add({
-          type: 'success',
-          title: 'Štítek byl úspěšně odstraněn.',
-        });
-        onDeleted?.();
-      },
-      onError: (error) => {
-        const message =
-          error instanceof Error && error.message ? error.message : deleteTagErrorMessage;
-        if (message === deletedTagErrorMessage) {
+    deleteMutation.mutate(
+      { tagId, organizationId },
+      {
+        onSuccess: () => {
           onOpenChange(false);
           toast.add({
-            type: 'error',
-            title: deletedTagErrorMessage,
+            type: 'success',
+            title: 'Štítek byl úspěšně odstraněn.',
           });
           onDeleted?.();
-          return;
-        }
-        setErrorMessage(message);
-        toast.add({
-          type: 'error',
-          title: 'Odstranění štítku se nezdařilo.',
-          description: message,
-        });
+        },
+        onError: (error) => {
+          const message =
+            error instanceof Error && error.message ? error.message : deleteTagErrorMessage;
+          if (message === deletedTagErrorMessage) {
+            onOpenChange(false);
+            toast.add({
+              type: 'error',
+              title: deletedTagErrorMessage,
+            });
+            onDeleted?.();
+            return;
+          }
+          setErrorMessage(message);
+          toast.add({
+            type: 'error',
+            title: 'Odstranění štítku se nezdařilo.',
+            description: message,
+          });
+        },
       },
-    });
+    );
   }
 
   if (!canDelete) {
@@ -139,8 +147,17 @@ export function DeleteTagDialog({
 
             <div className="min-w-0 space-y-1.5">
               <p className="text-base leading-snug text-[#1C3123]">
-                Štítek <span className="font-bold wrap-break-word">{tagName}</span> bude odstraněn{' '}
-                {preposition} <span className="font-bold">{countLabel}</span>.
+                {isPersonalTag ? (
+                  <>
+                    Štítek <span className="font-bold wrap-break-word">{tagName}</span> bude
+                    odstraněn {preposition} <span className="font-bold">{countLabel}</span>.
+                  </>
+                ) : (
+                  <>
+                    Štítek <span className="font-bold wrap-break-word">{tagName}</span> bude
+                    odstraněn ze skupiny a ze všech souvisejících aktivit.
+                  </>
+                )}
               </p>
               <DialogDescription className="text-sm leading-relaxed text-[#1C3123]/75">
                 Samotné aktivity zůstanou zachovány. Tuto akci nelze vrátit zpět.
