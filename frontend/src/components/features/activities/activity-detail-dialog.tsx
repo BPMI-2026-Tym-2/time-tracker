@@ -39,6 +39,7 @@ import { fetchAllOrganizations } from '@/lib/api/organizations';
 import { listTags } from '@/lib/api/tags';
 import { CategoryColorDot } from '@/components/features/categories/category-color-dot';
 import { DeleteOwnActivityDialog } from './delete-own-activity-button';
+import { ShareActivityDialog } from './share-activity-dialog';
 
 type ActivityDetailDialogProps = {
   activity: ActivityResponse;
@@ -188,6 +189,7 @@ export function ActivityDetailDialog({
   const [draftOverride, setDraftOverride] = useState<ActivityDraft>();
   const [warningMessage, setWarningMessage] = useState<string>();
   const [errorMessage, setErrorMessage] = useState<string>();
+  const [shareOpen, setShareOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const detailQuery = useActivityDetail(activity.id, userId, organizationId);
   const updateMutation = useUpdateActivity(userId, organizationId);
@@ -353,6 +355,30 @@ export function ActivityDetailDialog({
     await save({ categoryIds: nextCategoryIds });
   }
 
+  async function unshareOrganization(targetOrganizationId: string) {
+    if (!activityDetail) return;
+    const nextSharedIds = activityDetail.sharedOrganizationIds.filter(
+      (id) => id !== targetOrganizationId,
+    );
+    setWarningMessage(undefined);
+    setErrorMessage(undefined);
+    try {
+      const updated = await updateMutation.mutateAsync({
+        activityId: activity.id,
+        input: { sharedOrganizationIds: nextSharedIds },
+      });
+      setDraft(activityDraft(updated));
+      if (
+        organizationId === targetOrganizationId &&
+        activityDetail.organizationId !== targetOrganizationId
+      ) {
+        onClose();
+      }
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, 'Sdílení aktivity se nepodařilo zrušit.'));
+    }
+  }
+
   async function handleOpenChange(open: boolean) {
     if (open || updateMutation.isPending) return;
     if (canEdit && !detailQuery.isError) {
@@ -431,7 +457,10 @@ export function ActivityDetailDialog({
                     }
                   />
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem disabled>
+                    <DropdownMenuItem
+                      disabled={detailQuery.isPending || detailQuery.isError}
+                      onClick={() => setShareOpen(true)}
+                    >
                       <UsersRound aria-hidden="true" />
                       Sdílet
                     </DropdownMenuItem>
@@ -628,10 +657,23 @@ export function ActivityDetailDialog({
           ) : null}
 
           <section aria-label="Skupiny, ve kterých je aktivita sdílena" className="grid gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-medium">
-              <UsersRound aria-hidden="true" className="size-4" />
-              Skupiny
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-medium">
+                <UsersRound aria-hidden="true" className="size-4" />
+                Skupiny
+              </h3>
+              {canEdit && activityDetail ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={fieldsDisabled}
+                  onClick={() => setShareOpen(true)}
+                >
+                  Sdílet
+                </Button>
+              ) : null}
+            </div>
             {activityDetail ? (
               relatedOrganizationIds.length === 0 ? (
                 <p className="text-muted-foreground text-sm">Aktivita není sdílena ve skupině.</p>
@@ -645,17 +687,50 @@ export function ActivityDetailDialog({
                 </p>
               ) : (
                 <ul className="flex flex-wrap gap-2">
-                  {relatedOrganizationIds.map((id) => (
-                    <li key={id} className="rounded-full border px-2.5 py-1 text-sm">
-                      {organizationNameById.get(id) ?? `ID skupiny ${id}`}
-                    </li>
-                  ))}
+                  {relatedOrganizationIds.map((id) => {
+                    const orgName = organizationNameById.get(id) ?? `ID skupiny ${id}`;
+                    const isShared =
+                      id !== activityDetail.organizationId &&
+                      activityDetail.sharedOrganizationIds.includes(id);
+                    return (
+                      <li
+                        key={id}
+                        className="flex max-w-full min-w-0 items-center gap-1 rounded-full border py-1 pr-1.5 pl-2.5 text-sm"
+                      >
+                        <span className="truncate">{orgName}</span>
+                        {canEdit && isShared ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            disabled={fieldsDisabled}
+                            aria-label={`Zrušit sdílení se skupinou ${orgName}`}
+                            onClick={() => void unshareOrganization(id)}
+                            className="shrink-0 rounded-full focus-visible:ring-2"
+                          >
+                            <X aria-hidden="true" className="size-3.5" />
+                          </Button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ul>
               )
             ) : null}
           </section>
         </DialogContent>
       </Dialog>
+      {activityDetail ? (
+        <ShareActivityDialog
+          activityId={activity.id}
+          activityName={currentActivity.name}
+          homeOrganizationId={activityDetail.organizationId}
+          sharedOrganizationIds={activityDetail.sharedOrganizationIds}
+          recorderOrganizationId={organizationId}
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+        />
+      ) : null}
       <DeleteOwnActivityDialog
         activityId={activity.id}
         isOwner={canEdit}

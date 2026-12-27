@@ -78,15 +78,19 @@ export function useShareActivity(organizationId?: string) {
     mutationFn: ({
       activityId,
       organizationIds,
+      message,
     }: {
       activityId: string;
       organizationIds: string[];
-    }) => shareActivity(activityId, { organizationIds }),
+      message?: string;
+    }) => shareActivity(activityId, { organizationIds, ...(message ? { message } : {}) }),
     onSuccess: async (_activity, { activityId }) => {
-      await queryClient.invalidateQueries({
-        queryKey: activityDetailKey(activityId, organizationId),
-      });
-      await queryClient.invalidateQueries({ queryKey: ['activities'] });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: activityDetailKey(activityId, organizationId),
+        }),
+        queryClient.invalidateQueries({ queryKey: ['activities'] }),
+      ]);
     },
   });
 }
