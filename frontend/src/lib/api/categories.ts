@@ -1,7 +1,6 @@
 import {
   categorySaveError,
   categorySchema,
-  emptyCategoryName,
   type CategoryResponse,
   type CreateCategoryRequest,
   type UpdateCategoryRequest,
@@ -28,9 +27,9 @@ export async function createCategory(input: CreateCategoryRequest) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  if (response.status === 400) {
+  if (response.status === 400 || response.status === 409) {
     const result = await response.json();
-    if (result.error === emptyCategoryName) throw new Error(emptyCategoryName);
+    if (typeof result?.error === 'string') throw new Error(result.error);
   }
   if (!response.ok) throw new Error(categorySaveError);
   return categorySchema.categoryResponse.parse(await response.json());

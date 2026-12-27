@@ -6,6 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info, Tag, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import {
+  assignedTagError,
+  duplicateCategoryName,
   categorySaveError,
   categorySchema,
   emptyCategoryName,
@@ -23,8 +25,6 @@ import { createCategory, listCategories, listOwnedCategoryGroups } from '@/lib/a
 import { listTags } from '@/lib/api/tags';
 import { CategoryAppearanceFields } from './category-appearance-fields';
 import { CategoryCard } from './category-card';
-
-const assignedTagError = 'Vybraný štítek je již přiřazen k jiné kategorii.';
 
 function normalizeTagName(name: string) {
   return name.normalize('NFC').toLocaleLowerCase('cs-CZ').normalize('NFC');
@@ -84,6 +84,7 @@ export function CreateCategoryPage() {
         ) ?? [])
       : [];
   const selectedTag = availableTags.find(({ id }) => id === selectedTagId);
+  const staleSelection = Boolean(selectedTagId && !selectedTag && !isTagsLoading && !isTagsError);
   const categoryTags = useTags ? (selectedTag ? [...tags, selectedTag] : tags) : [];
 
   function closeForm() {
@@ -128,13 +129,20 @@ export function CreateCategoryPage() {
       setError('Štítky se nepodařilo načíst.');
       return;
     }
+    if (useTags && staleSelection) {
+      setError(
+        assignedTagIds.has(selectedTagId) ? assignedTagError : 'Vybraný štítek již není dostupný.',
+      );
+      return;
+    }
     if (
       useTags &&
-      categoryTags.some(
-        (tag) =>
-          Boolean(tag.id && assignedTagIds.has(tag.id)) ||
-          assignedTagNames.has(normalizeTagName(tag.name)),
-      )
+      (assignedTagNames.has(normalizeTagName(tagDraft.trim())) ||
+        categoryTags.some(
+          (tag) =>
+            Boolean(tag.id && assignedTagIds.has(tag.id)) ||
+            assignedTagNames.has(normalizeTagName(tag.name)),
+        ))
     ) {
       setError(assignedTagError);
       return;
@@ -181,11 +189,13 @@ export function CreateCategoryPage() {
       }
       closeForm();
     } catch (failure) {
+      const message = failure instanceof Error ? failure.message : categorySaveError;
       setError(
-        failure instanceof Error && failure.message === emptyCategoryName
-          ? emptyCategoryName
+        [emptyCategoryName, assignedTagError, duplicateCategoryName].includes(message)
+          ? message
           : categorySaveError,
       );
+      if (message === assignedTagError) void existingCategories.refetch();
       setSaving(false);
       submitting.current = false;
     }
@@ -302,19 +312,29 @@ export function CreateCategoryPage() {
                       <NativeSelect
                         id="category-existing-tag"
                         className="min-w-0 flex-1"
-                        value={selectedTag?.id ?? ''}
-                        onChange={(event) => setSelectedTagId(event.currentTarget.value)}
-                        disabled={!availableTags.length || tags.length >= 100}
+                        value={selectedTagId}
+                        onChange={(event) => {
+                          setSelectedTagId(event.currentTarget.value);
+                          setError('');
+                        }}
+                        disabled={!staleSelection && (!availableTags.length || tags.length >= 100)}
                       >
                         <NativeSelectOption value="">
-                          {isTagsLoading
-                            ? 'Načítám štítky…'
-                            : isTagsError
-                              ? 'Seznam není dostupný'
-                              : availableTags.length
-                                ? 'Vyberte štítek…'
-                                : 'Žádné další štítky'}
+                          {staleSelection
+                            ? 'Zrušit výběr'
+                            : isTagsLoading
+                              ? 'Načítám štítky…'
+                              : isTagsError
+                                ? 'Seznam není dostupný'
+                                : availableTags.length
+                                  ? 'Vyberte štítek…'
+                                  : 'Žádné další štítky'}
                         </NativeSelectOption>
+                        {staleSelection && (
+                          <NativeSelectOption value={selectedTagId} disabled>
+                            Štítek není dostupný – změňte nebo zrušte výběr
+                          </NativeSelectOption>
+                        )}
                         {availableTags.map(({ id, name }) => (
                           <NativeSelectOption key={id} value={id}>
                             {name}
